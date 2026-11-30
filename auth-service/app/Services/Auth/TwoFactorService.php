@@ -33,6 +33,10 @@ class TwoFactorService
     public function challenge(User $user): array
     {
         $userId = (int) $user->id;
+        if ((bool) $this->cache->get($this->accountLockedKey($userId))) {
+            throw TwoFactorRateLimitException::tooManyAttempts();
+        }
+
         $previous = $this->cache->get($this->userIndexKey($userId));
         if (is_string($previous) && $previous !== '') {
             $this->forget($previous, $userId);
@@ -70,6 +74,10 @@ class TwoFactorService
         $payload = $this->payload($challengeId);
         if ($payload === null) {
             throw InvalidTwoFactorChallengeException::invalidCode();
+        }
+
+        if ((bool) $this->cache->get($this->accountLockedKey($payload['user_id']))) {
+            throw TwoFactorRateLimitException::tooManyAttempts();
         }
 
         $attempts = (int) $this->cache->increment($this->attemptsKey($challengeId));
@@ -165,6 +173,7 @@ class TwoFactorService
 
     private function lock(string $challengeId, int $userId): void
     {
+        $this->cache->put($this->accountLockedKey($userId), true, CarbonImmutable::now()->addMinutes(self::TTL_MINUTES));
         $this->forget($challengeId, $userId);
         $this->cache->put($this->lockedKey($challengeId), true, CarbonImmutable::now()->addMinutes(self::TTL_MINUTES));
     }
@@ -202,5 +211,10 @@ class TwoFactorService
     private function userIndexKey(int $userId): string
     {
         return TwoFactorCacheKey::User->with($userId);
+    }
+
+    private function accountLockedKey(int $userId): string
+    {
+        return TwoFactorCacheKey::AccountLocked->with($userId);
     }
 }

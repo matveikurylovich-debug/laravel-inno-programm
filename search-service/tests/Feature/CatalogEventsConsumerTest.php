@@ -2,6 +2,7 @@
 
 declare(strict_types=1);
 
+use App\Contracts\ProcessedEventStore;
 use App\Contracts\ProductIndex;
 use App\Exceptions\NonRetryableException;
 use App\Messaging\ConsumerFactory;
@@ -349,4 +350,53 @@ it('routes NonRetryableException immediately to DLQ without sleeping or retrying
     ))->toThrow(NonRetryableException::class);
 
     Sleep::assertNeverSlept();
+});
+
+it('does not apply a catalog event whose id is already stored', function (): void {
+    Sleep::fake();
+    $store = new class implements ProcessedEventStore
+    {
+        /** @var array<string, true> */
+        public array $ids = ['evt-1' => true];
+
+        public function claim(string $eventId): bool
+        {
+            if (isset($this->ids[$eventId])) {
+                return false;
+            }
+
+            $this->ids[$eventId] = true;
+
+            return true;
+        }
+
+        public function release(string $eventId): void
+        {
+            unset($this->ids[$eventId]);
+        }
+    };
+    app()->instance(ProcessedEventStore::class, $store);
+    Kafka::shouldReceiveMessages([
+        new ConsumedMessage(
+            topicName: 'catalog.events',
+            partition: 0,
+            headers: [],
+            body: ['event' => 'product.updated', 'event_id' => 'evt-1', 'product_id' => 4],
+            key: '4',
+            offset: 0,
+            timestamp: time(),
+        ),
+    ]);
+
+    $calls = 0;
+    ConsumerFactory::consume(
+        'catalog.events',
+        'search-service-catalog-group',
+        'catalog.events.dlq.search-service',
+        function () use (&$calls): void {
+            $calls++;
+        },
+    );
+
+    expect($calls)->toBe(0);
 });

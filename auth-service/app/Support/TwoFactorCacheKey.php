@@ -12,6 +12,7 @@ enum TwoFactorCacheKey: string
     case Attempts = '2fa_attempts_';
     case Resend = '2fa_resend_';
     case Locked = '2fa_locked_';
+    case AccountLocked = '2fa_account_locked_';
     case User = '2fa_user_';
 
     public function with(int|string $suffix): string

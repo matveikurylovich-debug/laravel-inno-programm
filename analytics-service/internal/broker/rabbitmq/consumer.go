@@ -261,8 +261,9 @@ func requeueBatch(delivery amqp.Delivery) error {
 }
 
 func reject(delivery amqp.Delivery) {
+	slog.Error("analytics message moved to dlq", "routing_key", delivery.RoutingKey)
 	if err := delivery.Reject(false); err != nil {
-		slog.Error("reject failed", "err", err, "body", string(delivery.Body))
+		slog.Error("reject failed", "err", err)
 	}
 }
 

@@ -11,6 +11,7 @@ use App\Message\CatalogEventMessage;
 use App\MessageHandler\CatalogEventMessageHandler;
 use App\Repository\ProductProjectionRepository;
 use App\Serializer\CatalogEventSerializer;
+use App\Service\CatalogInbox;
 use App\Service\CategoryCatalog;
 use App\Service\ProductIndexer;
 use App\Service\ProductTextBuilder;
@@ -51,6 +52,27 @@ final class CatalogEventMessageHandlerTest extends TestCase
         ]));
 
         $this->assertSame(0, $http->getRequestsCount());
+    }
+
+    public function testKnownEventIdGoesThroughTheInboxBeforeTheProjection(): void
+    {
+        $repository = $this->createMock(ProductProjectionRepository::class);
+        $repository->expects($this->never())->method('updateAvailability');
+        $inbox = $this->createMock(CatalogInbox::class);
+        $inbox->expects($this->once())->method('process')->with('evt-1');
+
+        $handler = new CatalogEventMessageHandler(
+            $repository,
+            new ProductIndexer(new ProductTextBuilder(), $this->createStub(LlmClientInterface::class), $repository),
+            new NullLogger(),
+            $this->categories($repository),
+            $inbox,
+        );
+
+        $handler(new CatalogEventMessage('stock.changed', [
+            'product_id' => 4,
+            'available' => 1,
+        ], 'evt-1'));
     }
 
     public function testProductDeletedRemovesProjectionWithoutCallingGemini(): void

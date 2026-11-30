@@ -8,6 +8,7 @@ use App\Dto\CatalogProductEvent;
 use App\Entity\ProductProjection;
 use App\Message\CatalogEventMessage;
 use App\Repository\ProductProjectionRepository;
+use App\Service\CatalogInbox;
 use App\Service\CategoryCatalog;
 use App\Service\ProductIndexer;
 use Psr\Log\LoggerInterface;
@@ -22,10 +23,22 @@ final readonly class CatalogEventMessageHandler
         private ProductIndexer $productIndexer,
         private LoggerInterface $logger,
         private CategoryCatalog $categories,
+        private ?CatalogInbox $inbox = null,
     ) {
     }
 
     public function __invoke(CatalogEventMessage $message): void
+    {
+        if ($this->inbox instanceof CatalogInbox && \is_string($message->eventId) && '' !== $message->eventId) {
+            $this->inbox->process($message->eventId, fn () => $this->dispatch($message));
+
+            return;
+        }
+
+        $this->dispatch($message);
+    }
+
+    private function dispatch(CatalogEventMessage $message): void
     {
         if (\in_array($message->eventType, ['category.created', 'category.updated', 'category.deleted'], true)) {
             $this->categories->refresh($message);

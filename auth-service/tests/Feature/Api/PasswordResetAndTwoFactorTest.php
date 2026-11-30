@@ -103,12 +103,10 @@ it('locks two-factor challenge after five failed attempts and requires active ch
 
     expect(Cache::get('2fa_challenge_'.$challenge['challenge_id']))->toBeNull();
 
-    $replacement = $this->twoFactorChallenge($user);
-    $this->postJson('/api/v1/two-factor/resend', [
-        'challenge_id' => $replacement['challenge_id'],
-    ])->assertOk()
-        ->assertJsonPath('challenge_id', $replacement['challenge_id'])
-        ->assertJsonMissingPath('user_id');
+    $this->postJson('/api/v1/login', [
+        'email' => $user->email,
+        'password' => 'password',
+    ])->assertStatus(429);
 });
 
 it('clears outstanding password reset tokens via artisan command', function (): void {

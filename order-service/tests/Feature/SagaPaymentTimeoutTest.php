@@ -275,6 +275,46 @@ it('republishes order.created once and then cancels a stuck reservation', functi
         ->and($order->cancel_reason)->toBe('reserve_timeout');
 });
 
+it('cancels a reserved order after the stock reservation deadline', function (): void {
+    $order = Order::query()->create([
+        'user_id' => 1,
+        'email' => 'buyer@example.com',
+        'store_id' => 1,
+        'status' => OrderStatus::StockReserved,
+        'payment_status' => PaymentStatus::Pending,
+        'reserve_deadline' => now()->subMinute(),
+        'total_amount' => 12,
+        'currency' => 'usd',
+    ]);
+
+    $this->mock(PaymentGateway::class);
+    $this->artisan('order:expire-orders')->assertSuccessful();
+
+    expect($order->refresh()->status)->toBe(OrderStatus::Cancelled)
+        ->and($order->cancel_reason)->toBe('reserve_timeout');
+});
+
+it('cancels a reserved order when the warehouse reports that the reservation expired', function (): void {
+    $order = Order::query()->create([
+        'user_id' => 1,
+        'email' => 'buyer@example.com',
+        'store_id' => 1,
+        'status' => OrderStatus::StockReserved,
+        'payment_status' => PaymentStatus::Pending,
+        'total_amount' => 12,
+        'currency' => 'usd',
+    ]);
+
+    inventoryMessage([
+        'event' => 'stock.reservation_failed',
+        'order_id' => $order->id,
+        'reason' => 'reservation_expired',
+    ]);
+
+    expect($order->refresh()->status)->toBe(OrderStatus::Cancelled)
+        ->and($order->cancel_reason)->toBe('reserve_timeout');
+});
+
 it('throws a non retryable exception when the inventory payload has no order id', function (): void {
     expect(fn () => inventoryMessage(['event' => 'stock.reserved']))
         ->toThrow(NonRetryableException::class);

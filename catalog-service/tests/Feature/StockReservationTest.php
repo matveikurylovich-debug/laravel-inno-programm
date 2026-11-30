@@ -15,9 +15,13 @@ use App\Models\Store;
 use App\Models\StoreLocation;
 use App\Services\Stock\StockReservationService;
 use Ecommerce\PlatformKit\Messaging\EventEnvelope;
+use Illuminate\Database\DeadlockException;
+use Illuminate\Database\QueryException;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 use Junges\Kafka\Facades\Kafka;
 use Junges\Kafka\Message\ConsumedMessage;
+use PDOException;
 
 /**
  * @param  array<string, mixed>  $body
@@ -356,9 +360,33 @@ it('releases expired reservation with stock.changed event', function (): void {
 
     $this->artisan('catalog:release-expired-reservations')->assertSuccessful();
 
+    $expired = CatalogOutbox::query()->where('event', 'stock.reservation_failed')->first();
+
     expect(StockReservation::query()->value('status'))->toBe(ReservationStatus::Released)
         ->and(Stock::query()->firstOrFail()->reserved_quantity)->toBe(0)
-        ->and(latestStockChangedPayload()['available'])->toBe(10);
+        ->and(latestStockChangedPayload()['available'])->toBe(10)
+        ->and(is_array($expired?->payload) ? ($expired->payload['reason'] ?? null) : null)->toBe('reservation_expired');
+});
+
+it('rethrows a deadlock instead of cancelling the reservation', function (): void {
+    [$store, $product] = createReservationCatalog();
+    DB::beforeExecuting(function (): void {
+        static $thrown = false;
+        if ($thrown) {
+            return;
+        }
+        $thrown = true;
+        $previous = new PDOException('deadlock detected');
+        $previous->errorInfo = ['40P01', '40P01', 'deadlock detected'];
+
+        throw new QueryException('sqlite', 'update stocks', [], $previous);
+    });
+
+    expect(fn () => resolve(StockReservationService::class)->reserve((string) Str::uuid(), $store->id, [
+        ['product_id' => $product->id, 'quantity' => 1],
+    ]))->toThrow(DeadlockException::class);
+
+    expect(CatalogOutbox::query()->where('event', 'stock.reservation_failed')->count())->toBe(0);
 });
 
 it('requires reservation TTL to exceed the payment window', function (): void {

@@ -37,6 +37,20 @@ class ExpireOrdersCommand extends Command
             });
 
         Order::query()
+            ->where('status', OrderStatus::StockReserved)
+            ->whereNotNull('reserve_deadline')
+            ->where('reserve_deadline', '<=', now())
+            ->orderBy('id')
+            ->each(function (Order $order) use ($cancelOrder): void {
+                try {
+                    $cancelOrder->cancel($order, 'reserve_timeout');
+                } catch (Throwable $exception) {
+                    report($exception);
+                    $this->error("Заказ {$order->id} не истёк: {$exception->getMessage()}");
+                }
+            });
+
+        Order::query()
             ->where('status', OrderStatus::Created)
             ->whereNotNull('reserve_deadline')
             ->where('reserve_deadline', '<=', now())

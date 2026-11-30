@@ -55,7 +55,7 @@ class StockReservationService
 
             return false;
         } catch (QueryException $exception) {
-            if ($this->isConnectionFailure($exception)) {
+            if ($this->isRetryable($exception)) {
                 throw $exception;
             }
 
@@ -124,9 +124,9 @@ class StockReservationService
     /**
      * Освобождение зарезервированного товара при отмене или сбое заказа.
      */
-    public function release(string $orderId): bool
+    public function release(string $orderId, bool $expired = false): bool
     {
-        return DB::transaction(function () use ($orderId): bool {
+        return DB::transaction(function () use ($orderId, $expired): bool {
             $reservations = StockReservation::query()
                 ->where('order_id', $orderId)
                 ->whereIn('status', [ReservationStatus::Reserved, ReservationStatus::Confirmed])
@@ -157,6 +157,11 @@ class StockReservationService
 
             foreach (array_unique($productIds) as $productId) {
                 $this->availability->publish($productId);
+            }
+
+            $first = $reservations->first();
+            if ($expired && $first instanceof StockReservation) {
+                $this->inventory->emitFailed($orderId, (int) $first->store_id, 'reservation_expired');
             }
 
             return true;
@@ -322,10 +327,10 @@ class StockReservationService
             ->exists();
     }
 
-    private function isConnectionFailure(QueryException $exception): bool
+    private function isRetryable(QueryException $exception): bool
     {
         $state = $exception->errorInfo[0] ?? '';
 
-        return in_array($state, ['08000', '08003', '08006', '57P01', '40001'], true);
+        return in_array($state, ['08000', '08003', '08006', '57P01', '40001', '40P01', '55P03'], true);
     }
 }

@@ -10,6 +10,7 @@ use Illuminate\Console\Attributes\Description;
 use Illuminate\Console\Attributes\Signature;
 use Illuminate\Console\Command;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Sleep;
 use Junges\Kafka\Facades\Kafka;
 use Junges\Kafka\Message\Message;
@@ -68,10 +69,18 @@ class RelayOutboxCommand extends Command
                 $count++;
             } catch (Throwable $exception) {
                 $attempts = (int) $row->attempts + 1;
+                $dead = $attempts >= 5;
                 $row->forceFill([
                     'attempts' => $attempts,
-                    'dead_at' => $attempts >= 5 ? now() : null,
+                    'dead_at' => $dead ? now() : null,
                 ])->save();
+                if ($dead) {
+                    Log::warning('Строка catalog outbox помечена dead и больше не публикуется', [
+                        'id' => $row->id,
+                        'event' => $row->event,
+                        'exception' => $exception,
+                    ]);
+                }
                 report($exception);
             }
         }

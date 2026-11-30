@@ -33,7 +33,7 @@ class ReleaseExpiredReservationsCommand extends Command
             ->values();
 
         foreach ($orderIds as $orderId) {
-            $reservations->release((string) $orderId);
+            $reservations->release((string) $orderId, expired: true);
         }
 
         $this->info('Проверено резервов: '.$orderIds->count());

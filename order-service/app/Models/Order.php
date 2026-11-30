@@ -115,6 +115,11 @@ class Order extends Model
             $ttlMinutes = is_int($rawTtl) ? $rawTtl : 30;
             $values['payment_expires_at'] = now()->addMinutes($ttlMinutes);
         }
+        if ($target === OrderStatus::StockReserved) {
+            $rawTtl = config('orders.stock_reserved_timeout_minutes', 10);
+            $ttlMinutes = is_int($rawTtl) ? $rawTtl : 10;
+            $values['reserve_deadline'] = now()->addMinutes($ttlMinutes);
+        }
 
         $updated = static::query()
             ->whereKey($this->id)

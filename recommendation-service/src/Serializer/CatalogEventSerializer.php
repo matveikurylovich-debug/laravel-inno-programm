@@ -51,7 +51,13 @@ final class CatalogEventSerializer implements SerializerInterface
             $payload['event'] = $decoded['event_type'];
         }
 
-        return new Envelope(new CatalogEventMessage($eventType, $payload));
+        $eventId = $decoded['event_id'] ?? $payload['event_id'] ?? null;
+
+        return new Envelope(new CatalogEventMessage(
+            $eventType,
+            $payload,
+            \is_string($eventId) && '' !== $eventId ? $eventId : null,
+        ));
     }
 
     /**

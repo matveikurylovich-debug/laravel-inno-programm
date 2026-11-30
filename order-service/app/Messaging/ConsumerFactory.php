@@ -8,6 +8,7 @@ use App\Exceptions\NonRetryableException;
 use Ecommerce\PlatformKit\Messaging\EventEnvelope;
 use Ecommerce\PlatformKit\Messaging\NonRetryableMessageException;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Sleep;
 use Junges\Kafka\Contracts\ConsumerMessage;
 use Junges\Kafka\Contracts\MessageConsumer;
@@ -34,23 +35,20 @@ class ConsumerFactory
             ->withDlq($dlq)
             ->withHandler(static function (ConsumerMessage $message, MessageConsumer $consumer) use ($handler, $retries, $backoffMs): void {
                 $eventId = self::eventId($message);
-                if ($eventId !== null && DB::table('inbox_messages')->where('event_id', $eventId)->exists()) {
-                    $consumer->commit($message);
-
-                    return;
-                }
-
                 $attempt = 0;
 
                 while (true) {
                     try {
-                        $handler($message, $consumer);
-                        if ($eventId !== null) {
-                            DB::table('inbox_messages')->insertOrIgnore([
+                        DB::transaction(function () use ($handler, $message, $consumer, $eventId): void {
+                            if ($eventId !== null && DB::table('inbox_messages')->insertOrIgnore([
                                 'event_id' => $eventId,
                                 'processed_at' => now(),
-                            ]);
-                        }
+                            ]) === 0) {
+                                return;
+                            }
+
+                            $handler($message, $consumer);
+                        });
                         $consumer->commit($message);
 
                         return;
@@ -58,6 +56,11 @@ class ConsumerFactory
                         throw $exception;
                     } catch (Throwable $exception) {
                         if ($attempt >= $retries) {
+                            Log::warning('Сообщение Kafka исчерпало попытки и уйдёт в DLQ', [
+                                'event_id' => $eventId,
+                                'exception' => $exception,
+                            ]);
+
                             throw $exception;
                         }
 

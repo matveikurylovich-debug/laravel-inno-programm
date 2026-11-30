@@ -58,6 +58,7 @@ final class CatalogEventSerializerTest extends TestCase
         $this->assertSame('stock.changed', $stock->eventType);
         $this->assertSame(10, $stock->getProductId());
         $this->assertSame(3, $stock->payload['available']);
+        $this->assertSame('44444444-4444-4444-8444-444444444442', $stock->eventId);
     }
 
     public function testBackfillsEventTypeFromEnvelopeWhenInnerEventIsOmitted(): void
