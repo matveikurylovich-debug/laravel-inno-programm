@@ -61,12 +61,12 @@ class AppServiceProvider extends ServiceProvider
             return;
         }
 
-        if (! self::privateKeyReadable($path)) {
+        if (! $this->privateKeyReadable($path)) {
             throw new RuntimeException('Закрытый ключ access-токена недоступен для чтения, запустите ./start.sh');
         }
     }
 
-    private static function privateKeyReadable(mixed $path): bool
+    private function privateKeyReadable(mixed $path): bool
     {
         if (! is_string($path) || $path === '' || ! is_readable($path)) {
             return false;

@@ -159,9 +159,8 @@ class StockReservationService
                 $this->availability->publish($productId);
             }
 
-            $first = $reservations->first();
-            if ($expired && $first instanceof StockReservation) {
-                $this->inventory->emitFailed($orderId, (int) $first->store_id, 'reservation_expired');
+            if ($expired) {
+                $this->inventory->emitFailed($orderId, (int) $reservations->first()->store_id, 'reservation_expired');
             }
 
             return true;

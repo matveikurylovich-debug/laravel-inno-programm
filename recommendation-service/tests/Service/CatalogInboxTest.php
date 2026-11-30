@@ -52,7 +52,7 @@ final class CatalogInboxTest extends TestCase
 
         $this->expectException(RuntimeException::class);
 
-        new CatalogInbox($connection)->process('evt-3', static function (): void {
+        new CatalogInbox($connection)->process('evt-3', static function (): never {
             throw new RuntimeException('projection failed');
         });
     }

@@ -8,7 +8,7 @@ use Illuminate\Http\Request;
 
 final class FrontendUrl
 {
-    public static function baseFor(Request $request): string
+    public static function baseFor(): string
     {
         $configured = self::configured();
         if ($configured !== '') {
@@ -25,13 +25,10 @@ final class FrontendUrl
             return false;
         }
 
-        foreach (self::allowed($request) as $expected) {
-            if (hash_equals($expected, $normalized)) {
-                return true;
-            }
-        }
-
-        return false;
+        return array_any(
+            self::allowed($request),
+            fn (string $expected): bool => hash_equals($expected, $normalized),
+        );
     }
 
     /**
