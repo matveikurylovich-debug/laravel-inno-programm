@@ -61,7 +61,7 @@ final readonly class CreateOrder
             if (DB::getDriverName() === 'pgsql') {
                 $openQuery->lockForUpdate();
             }
-            $open = $openQuery->pluck('id')->count();
+            $open = count($openQuery->pluck('id')->all());
             if ($open >= 3) {
                 throw new TooManyOpenOrders;
             }
