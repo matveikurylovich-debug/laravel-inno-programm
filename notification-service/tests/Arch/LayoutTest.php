@@ -145,7 +145,7 @@ it('removes public broadcast leak and extracts openapi attributes out of control
 
         $contents = file_get_contents($file->getPathname());
         expect(is_string($contents))->toBeTrue()
-            ->and(is_string($contents) ? str_contains($contents, 'ShouldBroadcast') : false)->toBeFalse();
+            ->and(is_string($contents) && str_contains($contents, 'ShouldBroadcast'))->toBeFalse();
     }
 
     $controllerFile = new ReflectionClass(NotificationController::class)->getFileName();
