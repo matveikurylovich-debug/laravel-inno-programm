@@ -6,8 +6,38 @@ namespace App\Support;
 
 final class SensitivePayload
 {
-    /** @var list<string> */
-    private const array KEYS = ['code', 'reset_url', 'verification_url'];
+    /**
+     * Поля, которые можно хранить. Всё остальное, включая новые секретные ключи, отбрасывается.
+     *
+     * @var list<string>
+     */
+    private const array ALLOWED = [
+        'event',
+        'event_id',
+        'event_type',
+        'schema_version',
+        'occurred_at',
+        'producer',
+        'user_id',
+        'email',
+        'name',
+        'order_id',
+        'store_id',
+        'amount',
+        'total_amount',
+        'currency',
+        'reason',
+        'refunded_amount',
+        'estimated_delivery',
+        'expires_in',
+        'ttl_minutes',
+        'items',
+        'product_id',
+        'quantity',
+        'price',
+        'sku',
+        'data',
+    ];
 
     /**
      * @param  array<mixed>  $payload
@@ -17,9 +47,16 @@ final class SensitivePayload
     {
         $clean = [];
         foreach ($payload as $key => $item) {
-            if (is_string($key) && in_array($key, self::KEYS, true)) {
+            if (is_int($key)) {
+                $clean[] = is_array($item) ? self::redact($item) : $item;
+
                 continue;
             }
+
+            if (! in_array($key, self::ALLOWED, true)) {
+                continue;
+            }
+
             $clean[$key] = is_array($item) ? self::redact($item) : $item;
         }
 

@@ -16,7 +16,7 @@ Route::get('/ready', function (): JsonResponse {
     $limit = is_int($rawLimit) ? $rawLimit : 120;
 
     if ($lag > $limit) {
-        Log::warning('Outbox отстаёт', ['seconds' => $lag]);
+        Log::error('Outbox отстаёт', ['seconds' => $lag]);
 
         return response()->json(['ready' => false, 'outbox_lag_seconds' => $lag], 503);
     }

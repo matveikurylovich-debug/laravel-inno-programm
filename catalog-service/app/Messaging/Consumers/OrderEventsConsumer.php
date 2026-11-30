@@ -27,7 +27,6 @@ class OrderEventsConsumer implements Handler
     ) {
         $this->handlers = [
             'order.created' => $reserveStock,
-            'order.paid' => $commitStock,
             'stock.commit_requested' => $commitStock,
             'order.cancelled' => $releaseStock,
             'stock.release_requested' => $releaseStock,

@@ -22,6 +22,7 @@ type Reports struct {
 type ReadyCheck struct {
 	Ping      func(context.Context) error
 	Connected func() bool
+	DLQ       func() int64
 }
 
 func New(reports Reports, ready ReadyCheck) http.Handler {
@@ -41,7 +42,11 @@ func New(reports Reports, ready ReadyCheck) http.Handler {
 			writeJSON(w, http.StatusServiceUnavailable, map[string]string{"status": "not_ready"})
 			return
 		}
-		writeJSON(w, http.StatusOK, map[string]string{"status": "ready"})
+		body := map[string]any{"status": "ready"}
+		if ready.DLQ != nil {
+			body["dlq_messages"] = ready.DLQ()
+		}
+		writeJSON(w, http.StatusOK, body)
 	})
 	mux.HandleFunc("GET /analytics/users", func(w http.ResponseWriter, r *http.Request) {
 		rng, err := rangeFrom(r)

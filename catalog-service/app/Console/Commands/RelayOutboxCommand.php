@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Console\Commands;
 
 use App\Models\CatalogOutbox;
+use App\Services\Outbox\OutboxLag;
 use Ecommerce\PlatformKit\Messaging\EventEnvelope;
 use Illuminate\Console\Attributes\Description;
 use Illuminate\Console\Attributes\Signature;
@@ -37,6 +38,8 @@ class RelayOutboxCommand extends Command
 
     public function publishBatch(int $batch): int
     {
+        (new OutboxLag)->alertIfExceeded();
+
         $rows = DB::transaction(function () use ($batch) {
             $query = CatalogOutbox::query()
                 ->whereNull('published_at')

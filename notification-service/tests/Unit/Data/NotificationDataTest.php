@@ -123,22 +123,24 @@ it('redacts sensitive secrets recursively and configures NotificationLog for nat
     $redacted = SensitivePayload::redact([
         'code' => '111111',
         'reset_url' => 'https://example.com/reset',
+        'session_token' => 'secret',
+        'email' => 'buyer@example.com',
         'data' => [
             'code' => '222222',
             'reset_url' => 'https://example.com/reset-nested',
+            'verification_url' => 'https://evil.example/verify',
             'ttl_minutes' => 5,
-            'nested' => [
-                'verification_url' => 'https://evil.example/verify',
-                'ok' => true,
-            ],
+            'expires_in' => 60,
         ],
     ]);
 
     expect($redacted)->not->toHaveKey('code')
         ->and($redacted)->not->toHaveKey('reset_url')
+        ->and($redacted)->not->toHaveKey('session_token')
+        ->and($redacted['email'])->toBe('buyer@example.com')
         ->and($redacted['data'])->toBe([
             'ttl_minutes' => 5,
-            'nested' => ['ok' => true],
+            'expires_in' => 60,
         ]);
 
     $model = new NotificationLog;

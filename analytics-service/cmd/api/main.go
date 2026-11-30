@@ -23,6 +23,10 @@ import (
 )
 
 func main() {
+	if len(os.Args) > 1 && os.Args[1] == "replay-dlq" {
+		os.Exit(replayDLQ(os.Args[2:]))
+	}
+
 	cfg := config.Load()
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	err := run(ctx, cfg)
@@ -58,6 +62,7 @@ func run(ctx context.Context, cfg config.Config) error {
 		}, handlers.ReadyCheck{
 			Ping:      store.Ping,
 			Connected: rabbitmq.Connected,
+			DLQ:       rabbitmq.DLQMessages,
 		}), keys, cfg.JWTIssuer, cfg.JWTAudience),
 		ReadHeaderTimeout: 5 * time.Second,
 		WriteTimeout:      30 * time.Second,
@@ -66,6 +71,7 @@ func run(ctx context.Context, cfg config.Config) error {
 
 	group, groupCtx := errgroup.WithContext(ctx)
 	group.Go(func() error { return rabbitmq.Run(groupCtx, cfg.Rabbit, store) })
+	group.Go(func() error { return rabbitmq.RunLegacy(groupCtx, cfg.Rabbit, store) })
 	group.Go(func() error {
 		if err := server.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
 			return err

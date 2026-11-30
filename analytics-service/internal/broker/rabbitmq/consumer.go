@@ -15,9 +15,10 @@ import (
 
 const (
 	// v2: a new name so an existing classic queue analytics.events is not redeclared as quorum.
-	queueName = "analytics.events.v2"
-	dlxName   = "analytics.events.dlx"
-	dlqName   = "analytics.events.dlq"
+	queueName       = "analytics.events.v2"
+	legacyQueueName = "analytics.events"
+	dlxName         = "analytics.events.dlx"
+	dlqName         = "analytics.events.dlq"
 )
 
 var (
@@ -26,6 +27,7 @@ var (
 	backoffInitial = time.Second
 	backoffMax     = 30 * time.Second
 	connected      atomic.Bool
+	dlqMessages    atomic.Int64
 	routingKeys    = []string{
 		domain.UserRegisteredName,
 		domain.OrderCreatedName,
@@ -45,6 +47,10 @@ func Connected() bool {
 	return connected.Load()
 }
 
+func DLQMessages() int64 {
+	return dlqMessages.Load()
+}
+
 func Run(ctx context.Context, cfg config.Rabbit, sink Sink) error {
 	for {
 		if err := consume(ctx, cfg, sink); err != nil && ctx.Err() == nil {
@@ -62,7 +68,65 @@ func Run(ctx context.Context, cfg config.Rabbit, sink Sink) error {
 	}
 }
 
+// RunLegacy inserts messages still sitting in the classic analytics.events queue.
+// A missing queue is normal on a fresh broker and is not an error.
+func RunLegacy(ctx context.Context, cfg config.Rabbit, sink Sink) error {
+	exists, err := legacyQueueExists(cfg)
+	if err != nil || !exists {
+		if err != nil {
+			return err
+		}
+		slog.Info("legacy analytics queue is absent", "queue", legacyQueueName)
+		return nil
+	}
+
+	slog.Info("draining legacy analytics queue", "queue", legacyQueueName)
+	for {
+		if err := consumeNamed(ctx, cfg, sink, legacyQueueName, false); err != nil && ctx.Err() == nil {
+			slog.Error("legacy analytics consume failed", "err", err)
+		}
+		if ctx.Err() != nil {
+			return ctx.Err()
+		}
+
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-time.After(2 * time.Second):
+		}
+	}
+}
+
+func legacyQueueExists(cfg config.Rabbit) (bool, error) {
+	conn, err := amqp.Dial(cfg.URL)
+	if err != nil {
+		return false, err
+	}
+	defer func() { _ = conn.Close() }()
+
+	channel, err := conn.Channel()
+	if err != nil {
+		return false, err
+	}
+	defer func() { _ = channel.Close() }()
+
+	_, err = channel.QueueDeclarePassive(legacyQueueName, true, false, false, false, nil)
+	if err == nil {
+		return true, nil
+	}
+	var amqpErr *amqp.Error
+	if errors.As(err, &amqpErr) && amqpErr.Code == amqp.NotFound {
+		return false, nil
+	}
+
+	return false, err
+}
+
 func consume(ctx context.Context, cfg config.Rabbit, sink Sink) error {
+	return consumeNamed(ctx, cfg, sink, queueName, true)
+}
+
+func consumeNamed(ctx context.Context, cfg config.Rabbit, sink Sink, queue string, declare bool) error {
 	conn, err := amqp.Dial(cfg.URL)
 	if err != nil {
 		return err
@@ -75,20 +139,32 @@ func consume(ctx context.Context, cfg config.Rabbit, sink Sink) error {
 	}
 	defer func() { _ = channel.Close() }()
 
-	if err := declareTopology(channel, cfg.Exchange); err != nil {
-		return err
+	if declare {
+		if err := declareTopology(channel, cfg.Exchange); err != nil {
+			return err
+		}
 	}
 	if err := channel.Qos(batchLimit, 0, false); err != nil {
 		return err
 	}
 
-	deliveries, err := channel.Consume(queueName, "", false, false, false, false, nil)
+	deliveries, err := channel.Consume(queue, "", false, false, false, false, nil)
 	if err != nil {
 		return err
 	}
-	connected.Store(true)
-	defer connected.Store(false)
-	slog.Info("rabbitmq listening", "queue", queueName)
+	if declare {
+		connected.Store(true)
+		defer connected.Store(false)
+	}
+	slog.Info("rabbitmq listening", "queue", queue)
+
+	var depthC <-chan time.Time
+	if declare {
+		depth := time.NewTicker(30 * time.Second)
+		defer depth.Stop()
+		depthC = depth.C
+		noteDLQ(channel)
+	}
 
 	batch := make([]amqp.Delivery, 0, batchLimit)
 	timer := time.NewTimer(time.Hour)
@@ -104,6 +180,8 @@ func consume(ctx context.Context, cfg config.Rabbit, sink Sink) error {
 		select {
 		case <-ctx.Done():
 			return ctx.Err()
+		case <-depthC:
+			noteDLQ(channel)
 		case delivery, ok := <-deliveries:
 			if !ok {
 				return amqp.ErrClosed
@@ -133,6 +211,17 @@ func consume(ctx context.Context, cfg config.Rabbit, sink Sink) error {
 			}
 			batch = batch[:0]
 		}
+	}
+}
+
+func noteDLQ(channel *amqp.Channel) {
+	queue, err := channel.QueueInspect(dlqName)
+	if err != nil {
+		return
+	}
+	dlqMessages.Store(int64(queue.Messages))
+	if queue.Messages > 0 {
+		slog.Error("analytics dlq is not empty", "queue", dlqName, "messages", queue.Messages)
 	}
 }
 

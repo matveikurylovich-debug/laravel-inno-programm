@@ -128,7 +128,24 @@ it('reads kafka topics groups and dead letter queues from config', function (): 
 });
 
 it('removes public broadcast leak and extracts openapi attributes out of controllers', function (): void {
-    expect(class_exists('App\\Events\\NotificationDispatched'))->toBeFalse();
+    expect(class_exists('App\\Events\\NotificationDispatched'))->toBeFalse()
+        ->and(class_exists('App\\Events\\RealtimeNotificationEvent'))->toBeFalse()
+        ->and(is_dir(dirname(__DIR__, 2).'/app/Events'))->toBeFalse();
+
+    $example = (string) file_get_contents(dirname(__DIR__, 2).'/.env.example');
+    $compose = (string) file_get_contents(dirname(__DIR__, 3).'/compose.yaml');
+    expect($example)->toContain('BROADCAST_CONNECTION=null')
+        ->and($compose)->toContain("BROADCAST_CONNECTION: 'null'");
+
+    $iterator = new RecursiveIteratorIterator(new RecursiveDirectoryIterator(dirname(__DIR__, 2).'/app'));
+    foreach ($iterator as $file) {
+        if (! $file instanceof SplFileInfo || ! $file->isFile() || $file->getExtension() !== 'php') {
+            continue;
+        }
+
+        $contents = file_get_contents($file->getPathname());
+        expect($contents)->toBeString()->not->toContain('ShouldBroadcast');
+    }
 
     $controllerFile = new ReflectionClass(NotificationController::class)->getFileName();
     $controllerContents = is_string($controllerFile) ? (string) file_get_contents($controllerFile) : '';

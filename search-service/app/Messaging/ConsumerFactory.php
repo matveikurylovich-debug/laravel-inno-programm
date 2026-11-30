@@ -5,9 +5,8 @@ declare(strict_types=1);
 namespace App\Messaging;
 
 use App\Contracts\ProcessedEventStore;
-use App\Exceptions\NonRetryableException;
 use Ecommerce\PlatformKit\Messaging\EventEnvelope;
-use Ecommerce\PlatformKit\Messaging\NonRetryableMessageException;
+use Ecommerce\PlatformKit\Messaging\FailedMessagePolicy;
 use Illuminate\Container\Attributes\Config;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Sleep;
@@ -56,50 +55,43 @@ class ConsumerFactory
             ->withHandler(static function (ConsumerMessage $message, MessageConsumer $consumer) use ($handler, $retries, $backoffMs): void {
                 $eventId = self::eventId($message);
                 $inbox = resolve(ProcessedEventStore::class);
-                $attempt = 0;
 
-                while (true) {
-                    $claimed = false;
+                (new FailedMessagePolicy($retries, $backoffMs))->deliver(
+                    handler: function () use ($handler, $message, $consumer, $eventId, $inbox): void {
+                        $claimed = false;
 
-                    try {
-                        if ($eventId !== null) {
-                            if (! $inbox->claim($eventId)) {
-                                $consumer->commit($message);
-
-                                return;
+                        try {
+                            if ($eventId !== null) {
+                                if (! $inbox->claim($eventId)) {
+                                    return;
+                                }
+                                $claimed = true;
                             }
-                            $claimed = true;
-                        }
 
-                        $handler($message, $consumer);
-                        $consumer->commit($message);
-
-                        return;
-                    } catch (NonRetryableException|NonRetryableMessageException $exception) {
-                        if ($claimed && $eventId !== null) {
-                            $inbox->release($eventId);
-                        }
-
-                        throw $exception;
-                    } catch (Throwable $exception) {
-                        if ($claimed && $eventId !== null) {
-                            $inbox->release($eventId);
-                        }
-                        if ($attempt >= $retries) {
-                            Log::warning('Сообщение Kafka исчерпало попытки и уйдёт в DLQ', [
-                                'event_id' => $eventId,
-                                'exception' => $exception,
-                            ]);
+                            $handler($message, $consumer);
+                        } catch (Throwable $exception) {
+                            if ($claimed && $eventId !== null) {
+                                $inbox->release($eventId);
+                            }
 
                             throw $exception;
                         }
+                    },
+                    commit: function () use ($consumer, $message): void {
+                        $consumer->commit($message);
+                    },
+                    dlq: function (Throwable $exception) use ($eventId): void {
+                        Log::error('Сообщение Kafka ушло в DLQ', [
+                            'event_id' => $eventId,
+                            'exception' => $exception,
+                        ]);
 
-                        $attempt++;
-                        if ($backoffMs > 0) {
-                            Sleep::usleep($backoffMs * 1000);
-                        }
-                    }
-                }
+                        throw $exception;
+                    },
+                    pause: static function (int $milliseconds): void {
+                        Sleep::usleep($milliseconds * 1000);
+                    },
+                );
             })
             ->build()
             ->consume();

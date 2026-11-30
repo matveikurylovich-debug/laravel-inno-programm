@@ -55,8 +55,8 @@ Swagger UI (`/api/documentation`, спецификация в `app/OpenApi/`) д
 
 ### Входящие топики и консьюмеры (ручной commit оффсетов, retry с backoff, DLQ)
 
-- `order.events` (`php artisan catalog:consume-order-events`, DLQ: `order.events.dlq.catalog-service`) — резервирование при `order.created`, списание при `order.paid`, освобождение при `order.cancelled`.
-- `stock.commands` (`php artisan catalog:consume-stock-commands`, DLQ: `stock.commands.dlq.catalog-service`) — команды саги `stock.commit_requested` и `stock.release_requested`.
+- `order.events` (`php artisan catalog:consume-order-events`, DLQ: `order.events.dlq.catalog-service`) — резервирование при `order.created`, освобождение при `order.cancelled`. Событие `order.paid` склад не списывает.
+- `stock.commands` (`php artisan catalog:consume-stock-commands`, DLQ: `stock.commands.dlq.catalog-service`) — команды саги `stock.commit_requested` и `stock.release_requested`. Списание делает только `stock.commit_requested`, повтор команды не шлёт `stock.commit_failed`, если резерв уже подтверждён.
 
 ### Прочие консольные команды и планировщик
 
