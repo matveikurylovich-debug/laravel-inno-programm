@@ -1,4 +1,4 @@
-name: Platform CI and stage deployment
+name: Platform CI
 on:
   push:
     branches: [master, 'feat/**', 'fix/**', 'chore/**', 'refactor/**', 'security/**']
@@ -347,7 +347,7 @@ jobs:
             hadolint --failure-threshold error "$f"
           done
       - name: Shellcheck
-        run: shellcheck start.sh stop.sh infra/php/docker-entrypoint-laravel scripts/ci/*.sh scripts/deploy/*.sh
+        run: shellcheck start.sh stop.sh infra/php/docker-entrypoint-laravel scripts/ci/*.sh
       - name: Build images
         run: ./scripts/ci/build-images.sh --push
 
@@ -381,51 +381,3 @@ jobs:
           name: compose-logs
           path: compose-logs.txt
           if-no-files-found: ignore
-
-  deploy:
-    runs-on: ubuntu-latest
-    timeout-minutes: 30
-    needs: [secrets, contracts, php-quality, php-tests, recommendation, go, frontend, images, smoke]
-    if: github.event_name == 'push' && github.ref == 'refs/heads/master'
-    environment: stage
-    concurrency: stage-deploy
-    steps:
-      - uses: actions/checkout@v4
-      - name: Configure pinned SSH identity
-        env:
-          SSH_PRIVATE_KEY: ${{ secrets.SSH_PRIVATE_KEY }}
-          SSH_KNOWN_HOSTS: ${{ secrets.SSH_KNOWN_HOSTS }}
-        run: |
-          install -m 700 -d ~/.ssh
-          printf '%s\n' "$SSH_PRIVATE_KEY" > ~/.ssh/id_stage
-          printf '%s\n' "$SSH_KNOWN_HOSTS" > ~/.ssh/known_hosts
-          chmod 600 ~/.ssh/id_stage ~/.ssh/known_hosts
-      - name: Publish compose files and roll the stage tag
-        env:
-          STAGE_USER: ${{ secrets.STAGE_USER }}
-          STAGE_IP: ${{ secrets.STAGE_IP }}
-        run: |
-          ssh -i ~/.ssh/id_stage -o StrictHostKeyChecking=yes "$STAGE_USER@$STAGE_IP" \
-            'mkdir -p ~/app/infra/gateway ~/app/infra/kafka ~/app/infra/rabbitmq ~/app/scripts/deploy ~/app/analytics-service/docker/clickhouse ~/app/recommendation-service/docker/postgres ~/app/auth-service/docker/nginx ~/app/catalog-service/docker/nginx ~/app/order-service/docker/nginx ~/app/search-service/docker/nginx ~/app/notification-service/docker/nginx ~/app/recommendation-service/docker/nginx'
-          scp -i ~/.ssh/id_stage -o StrictHostKeyChecking=yes \
-            compose.yaml "$STAGE_USER@$STAGE_IP:~/app/compose.yaml"
-          scp -i ~/.ssh/id_stage -o StrictHostKeyChecking=yes \
-            infra/gateway/default.conf.template "$STAGE_USER@$STAGE_IP:~/app/infra/gateway/default.conf.template"
-          scp -i ~/.ssh/id_stage -o StrictHostKeyChecking=yes \
-            infra/kafka/init-topics.sh "$STAGE_USER@$STAGE_IP:~/app/infra/kafka/init-topics.sh"
-          scp -i ~/.ssh/id_stage -o StrictHostKeyChecking=yes \
-            infra/rabbitmq/definitions.json infra/rabbitmq/20-definitions.conf infra/rabbitmq/ensure-user.sh "$STAGE_USER@$STAGE_IP:~/app/infra/rabbitmq/"
-          for svc in auth catalog order search notification recommendation; do
-            scp -i ~/.ssh/id_stage -o StrictHostKeyChecking=yes \
-              "${svc}-service/docker/nginx/default.conf" "$STAGE_USER@$STAGE_IP:~/app/${svc}-service/docker/nginx/default.conf"
-          done
-          scp -i ~/.ssh/id_stage -o StrictHostKeyChecking=yes \
-            analytics-service/docker/clickhouse/01_init.sql analytics-service/docker/clickhouse/02_replacing.sql \
-            "$STAGE_USER@$STAGE_IP:~/app/analytics-service/docker/clickhouse/"
-          scp -i ~/.ssh/id_stage -o StrictHostKeyChecking=yes \
-            recommendation-service/docker/postgres/init.sql \
-            "$STAGE_USER@$STAGE_IP:~/app/recommendation-service/docker/postgres/init.sql"
-          scp -i ~/.ssh/id_stage -o StrictHostKeyChecking=yes \
-            scripts/deploy/stage-remote.sh "$STAGE_USER@$STAGE_IP:~/app/scripts/deploy/stage-remote.sh"
-          ssh -i ~/.ssh/id_stage -o StrictHostKeyChecking=yes "$STAGE_USER@$STAGE_IP" \
-            "chmod +x ~/app/scripts/deploy/stage-remote.sh ~/app/infra/kafka/init-topics.sh && COMPOSE_FILE=compose.yaml ~/app/scripts/deploy/stage-remote.sh ${{ github.sha }}"

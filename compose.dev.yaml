@@ -1,5 +1,5 @@
 # Dev-слой. Подключается явно: COMPOSE_FILE=compose.yaml:compose.dev.yaml
-# (start.sh делает это при START_ENV=local). На stage и в CI этот файл не читается.
+# (start.sh делает это при START_ENV=local). В CI этот файл не читается.
 
 x-dev-php: &dev-php
   user: "${LOCAL_UID:-1000}:${LOCAL_GID:-1000}"

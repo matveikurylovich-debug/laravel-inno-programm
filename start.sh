@@ -1,12 +1,15 @@
 #!/usr/bin/env bash
-# Запуск платформы. START_ENV: local (по умолчанию) | ci | stage
+# Запуск платформы. START_ENV: local (по умолчанию) | ci
 #   local — compose.yaml + compose.dev.yaml (исходники с хоста, mailpit, порты на 127.0.0.1), mkcert
 #   ci    — только compose.yaml, сертификат кладёт job (openssl)
-#   stage — только compose.yaml; деплой идёт образами из registry (PR-11)
 set -euo pipefail
 cd -- "$(dirname -- "${BASH_SOURCE[0]}")"
 
 START_ENV="${START_ENV:-local}"
+case "$START_ENV" in
+  local | ci) ;;
+  *) printf 'Unknown START_ENV=%s (local|ci)\n' "$START_ENV" >&2; exit 1 ;;
+esac
 
 PHP_APPS=(
   "auth-app:laravel"
@@ -201,8 +204,8 @@ fi
 
 case "$START_ENV" in
   local) export COMPOSE_FILE="compose.yaml:compose.dev.yaml" ;;
-  ci | stage) export COMPOSE_FILE="compose.yaml" ;;
-  *) printf 'Unknown START_ENV=%s (local|ci|stage)\n' "$START_ENV" >&2; exit 1 ;;
+  ci) export COMPOSE_FILE="compose.yaml" ;;
+  *) printf 'Unknown START_ENV=%s (local|ci)\n' "$START_ENV" >&2; exit 1 ;;
 esac
 
 ensure_certs

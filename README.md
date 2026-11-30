@@ -42,7 +42,6 @@ ADMIN_EMAIL=admin@example.test ./start.sh --seed
 Режимы запуска:
 - `START_ENV=local ./start.sh` (по умолчанию) — `compose.yaml` + `compose.dev.yaml`.
 - `START_ENV=ci ./start.sh` — только `compose.yaml` (без bind-mount и dev-инструментов).
-- `START_ENV=stage` — деплой готовых образов из GHCR с бэкапом БД, миграциями, smoke-проверкой и автоматическим откатом (`scripts/deploy/stage-remote.sh`).
 
 ---
 

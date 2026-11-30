@@ -22,7 +22,7 @@ return Application::configure(basePath: dirname(__DIR__))
             headers: Request::HEADER_X_FORWARDED_FOR | Request::HEADER_X_FORWARDED_PROTO,
         );
         $middleware->trustHosts(at: static function (): array {
-            $patterns = ['^localhost$', '^127\.0\.0\.1$'];
+            $patterns = ['^localhost$', '^127\.0\.0\.1$', '^auth-nginx$'];
             foreach ([config('app.url'), config('app.frontend_url')] as $url) {
                 $host = parse_url((string) $url, PHP_URL_HOST);
                 if (is_string($host) && $host !== '') {
