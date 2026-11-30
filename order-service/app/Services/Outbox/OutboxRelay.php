@@ -222,7 +222,7 @@ class OutboxRelay
 
         $lag = (int) abs(now()->diffInSeconds($oldest->created_at));
         if ($lag > (int) config('orders.outbox_lag_seconds', 120)) {
-            Log::warning('Outbox отстаёт', ['seconds' => $lag, 'id' => $oldest->id]);
+            Log::error('Outbox отстаёт', ['seconds' => $lag, 'id' => $oldest->id]);
         }
     }
 }

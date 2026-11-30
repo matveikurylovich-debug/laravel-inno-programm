@@ -102,6 +102,10 @@ docker compose exec catalog-order-consumer php artisan catalog:replay-dlq order.
 docker compose exec order-inventory-consumer php artisan order:replay-dlq inventory.events.dlq.order-service --replay
 docker compose exec search-catalog-consumer php artisan search:replay-dlq catalog.events.dlq.search-service --replay
 
+# Просмотр и возврат analytics.events.dlq в exchange. Без --replay сообщения остаются в очереди.
+docker compose exec analytics-back analytics replay-dlq
+docker compose exec analytics-back analytics replay-dlq --replay
+
 # Возврат dead-сообщений outbox в очередь отправки
 docker compose exec order-outbox-relay php artisan order:retry-outbox --failed
 ```

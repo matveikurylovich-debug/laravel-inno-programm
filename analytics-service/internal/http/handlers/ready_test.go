@@ -20,6 +20,18 @@ func TestReadyWithoutClickHouseIsUnavailable(t *testing.T) {
 	require.Equal(t, http.StatusServiceUnavailable, response.Code)
 }
 
+func TestReadyStaysUpWhenDLQHasMessages(t *testing.T) {
+	handler := New(Reports{}, ReadyCheck{
+		Ping:      func(context.Context) error { return nil },
+		Connected: func() bool { return true },
+		DLQ:       func() int64 { return 3 },
+	})
+	response := httptest.NewRecorder()
+	handler.ServeHTTP(response, httptest.NewRequest(http.MethodGet, "/ready", nil))
+	require.Equal(t, http.StatusOK, response.Code)
+	require.Contains(t, response.Body.String(), `"dlq_messages":3`)
+}
+
 func TestInvalidFromDateReturns400(t *testing.T) {
 	handler := New(Reports{}, ReadyCheck{})
 	response := httptest.NewRecorder()

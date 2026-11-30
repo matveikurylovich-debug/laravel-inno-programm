@@ -74,6 +74,21 @@
 
 Воронка (`created`, `paid`, `cancelled`) — это объёмы событий в окне, а не когорты. Поле `completed` не отдаётся: оно всегда совпадало с `paid`.
 
+## DLQ и старая очередь
+
+Консьюмер читает quorum-очередь `analytics.events.v2`. Если на брокере ещё есть classic-очередь `analytics.events`, сервис забирает из неё сообщения в тот же ClickHouse. Повтор одного `event_id` схлопывается.
+
+`GET /ready` остаётся успешным, когда в `analytics.events.dlq` есть сообщения, и отдаёт их число в `dlq_messages`. Раз в 30 секунд непустая DLQ пишется в лог как `analytics dlq is not empty`.
+
+Просмотр не забирает сообщения. `--replay` публикует их обратно в exchange по исходному routing key и подтверждает:
+
+```bash
+docker compose exec analytics-back analytics replay-dlq
+docker compose exec analytics-back analytics replay-dlq --replay
+```
+
+Сообщение без routing key в заголовке `x-death` остаётся в DLQ.
+
 ## Проверки и тесты
 
 ```bash

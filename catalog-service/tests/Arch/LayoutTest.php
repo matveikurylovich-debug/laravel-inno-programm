@@ -58,6 +58,7 @@ arch('no classes in root Services')
     ->ignoring([
         'App\Services\Products',
         'App\Services\Stock',
+        'App\Services\Outbox',
     ]);
 
 it('has no PHP files directly in app/Services', function (): void {

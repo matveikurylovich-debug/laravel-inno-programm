@@ -4,9 +4,8 @@ declare(strict_types=1);
 
 namespace App\Messaging;
 
-use App\Exceptions\NonRetryableException;
 use Ecommerce\PlatformKit\Messaging\EventEnvelope;
-use Ecommerce\PlatformKit\Messaging\NonRetryableMessageException;
+use Ecommerce\PlatformKit\Messaging\FailedMessagePolicy;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Sleep;
@@ -32,10 +31,9 @@ class ConsumerFactory
             ->withDlq($dlq)
             ->withHandler(static function (ConsumerMessage $message, MessageConsumer $consumer) use ($handler, $retries, $backoffMs): void {
                 $eventId = self::eventId($message);
-                $attempt = 0;
 
-                while (true) {
-                    try {
+                new FailedMessagePolicy($retries, $backoffMs)->deliver(
+                    handler: function () use ($handler, $message, $consumer, $eventId): void {
                         DB::transaction(function () use ($handler, $message, $consumer, $eventId): void {
                             if ($eventId !== null && DB::table('inbox_messages')->insertOrIgnore([
                                 'event_id' => $eventId,
@@ -46,27 +44,22 @@ class ConsumerFactory
 
                             $handler($message, $consumer);
                         });
+                    },
+                    commit: function () use ($consumer, $message): void {
                         $consumer->commit($message);
+                    },
+                    dlq: function (Throwable $exception) use ($eventId): void {
+                        Log::error('Сообщение Kafka ушло в DLQ', [
+                            'event_id' => $eventId,
+                            'exception' => $exception,
+                        ]);
 
-                        return;
-                    } catch (NonRetryableException|NonRetryableMessageException $exception) {
                         throw $exception;
-                    } catch (Throwable $exception) {
-                        if ($attempt >= $retries) {
-                            Log::warning('Сообщение Kafka исчерпало попытки и уйдёт в DLQ', [
-                                'event_id' => $eventId,
-                                'exception' => $exception,
-                            ]);
-
-                            throw $exception;
-                        }
-
-                        $attempt++;
-                        if ($backoffMs > 0) {
-                            Sleep::usleep($backoffMs * 1000);
-                        }
-                    }
-                }
+                    },
+                    pause: static function (int $milliseconds): void {
+                        Sleep::usleep($milliseconds * 1000);
+                    },
+                );
             })
             ->build()
             ->consume();

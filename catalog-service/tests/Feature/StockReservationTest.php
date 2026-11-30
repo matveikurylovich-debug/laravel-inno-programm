@@ -215,15 +215,26 @@ it('publishes stock.reservation_failed on insufficient stock', function (): void
         ->and(StockReservation::query()->count())->toBe(0);
 });
 
-it('publishes stock.committed on order.paid', function (): void {
+it('publishes stock.committed on stock.commit_requested and ignores order.paid', function (): void {
     [$store, $product] = createReservationCatalog();
     $orderId = (string) Str::uuid();
     resolve(StockReservationService::class)->reserve($orderId, $store->id, [
         ['product_id' => $product->id, 'quantity' => 2],
     ]);
 
-    $message = orderKafkaMessage([
+    resolve(OrderEventsConsumer::class)(orderKafkaMessage([
         'event' => 'order.paid',
+        'order_id' => $orderId,
+        'store_id' => $store->id,
+    ]));
+
+    expect(Stock::query()->firstOrFail()->quantity)->toBe(10)
+        ->and(Stock::query()->firstOrFail()->reserved_quantity)->toBe(2)
+        ->and(CatalogOutbox::query()->where('event', 'stock.committed')->exists())->toBeFalse()
+        ->and(CatalogOutbox::query()->where('event', 'stock.commit_failed')->exists())->toBeFalse();
+
+    $message = orderKafkaMessage([
+        'event' => 'stock.commit_requested',
         'order_id' => $orderId,
         'store_id' => $store->id,
     ]);
@@ -242,6 +253,15 @@ it('publishes stock.committed on order.paid', function (): void {
     });
     expect(Stock::query()->firstOrFail()->quantity)->toBe(8)
         ->and(Stock::query()->firstOrFail()->reserved_quantity)->toBe(0);
+
+    resolve(OrderEventsConsumer::class)(orderKafkaMessage([
+        'event' => 'stock.commit_requested',
+        'order_id' => $orderId,
+        'store_id' => $store->id,
+    ]));
+
+    expect(Stock::query()->firstOrFail()->quantity)->toBe(8)
+        ->and(CatalogOutbox::query()->where('event', 'stock.commit_failed')->exists())->toBeFalse();
 });
 
 it('frees reservation on stock.release_requested', function (): void {
