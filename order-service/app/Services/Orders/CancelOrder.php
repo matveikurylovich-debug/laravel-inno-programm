@@ -14,6 +14,7 @@ use App\Messaging\Messages\OrderCancelled;
 use App\Messaging\Messages\StockReleaseRequested;
 use App\Models\Order;
 use App\Services\Outbox\OutboxService;
+use App\Services\Payments\HandlePaymentSucceeded;
 use InvalidArgumentException;
 
 final readonly class CancelOrder
@@ -22,6 +23,7 @@ final readonly class CancelOrder
         private OutboxService $outbox,
         private OrderLock $lock,
         private PaymentGateway $payments,
+        private HandlePaymentSucceeded $paid,
     ) {}
 
     public function cancel(Order $order, ?string $reason = null): Order
@@ -30,13 +32,14 @@ final readonly class CancelOrder
         if ($order->status === OrderStatus::PaymentPending && $order->payment !== null) {
             $intentStatus = $this->payments->cancel($order->payment);
             if ($intentStatus === 'succeeded') {
-                $this->lock->run((string) $order->id, function (Order $locked): void {
-                    if ($locked->status === OrderStatus::PaymentPending) {
-                        $locked->transitionTo(OrderStatus::Paid);
-                    }
-                    $locked->update(['payment_status' => PaymentStatus::Paid]);
-                });
-                $order->refresh();
+                $intentId = $order->payment->stripe_payment_intent_id;
+                $this->paid->handle([
+                    'id' => is_string($intentId) ? $intentId : '',
+                    'status' => 'succeeded',
+                    'metadata' => ['order_id' => (string) $order->id],
+                ]);
+
+                return $order->fresh('items') ?? $order;
             }
         }
 

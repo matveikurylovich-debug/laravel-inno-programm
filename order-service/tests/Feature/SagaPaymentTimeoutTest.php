@@ -147,6 +147,100 @@ it('cancels an unpaid order after the payment deadline', function (): void {
         ->and(OutboxMessage::query()->where('event_type', 'stock.release_requested')->exists())->toBeTrue();
 });
 
+it('completes a payment that already succeeded instead of refunding it', function (): void {
+    Queue::fake([RefundCancelledOrder::class]);
+    $order = new Order([
+        'user_id' => 1,
+        'email' => 'buyer@example.com',
+        'store_id' => 1,
+        'status' => OrderStatus::PaymentPending,
+        'payment_status' => PaymentStatus::Pending,
+        'payment_expires_at' => now()->subMinute(),
+        'total_amount' => 12,
+        'currency' => 'usd',
+    ]);
+    $order->id = '00000000-0000-4000-8000-000000000010';
+    $order->save();
+    $payment = Payment::query()->create([
+        'order_id' => $order->id,
+        'stripe_payment_intent_id' => 'pi_already_paid',
+        'amount' => 12,
+        'currency' => 'USD',
+        'status' => PaymentStatus::Pending,
+    ]);
+
+    $this->mock(PaymentGateway::class, function ($mock) use ($payment): void {
+        $mock->shouldReceive('cancel')->once()->withArgs(fn (Payment $incoming): bool => $incoming->is($payment))->andReturn('succeeded');
+    });
+
+    $this->artisan('order:expire-orders')->assertSuccessful();
+
+    expect($order->refresh()->status)->toBe(OrderStatus::Paid)
+        ->and($order->payment_status)->toBe(PaymentStatus::Paid)
+        ->and(OutboxMessage::query()->where('event_type', 'order.paid')->exists())->toBeTrue()
+        ->and(OutboxMessage::query()->where('event_type', 'stock.commit_requested')->exists())->toBeTrue()
+        ->and(OutboxMessage::query()->where('event_type', 'order.cancelled')->exists())->toBeFalse();
+    Queue::assertNotPushed(RefundCancelledOrder::class);
+});
+
+it('continues expiring later orders when stripe fails for an earlier one', function (): void {
+    $blocked = new Order([
+        'user_id' => 1,
+        'email' => 'buyer@example.com',
+        'store_id' => 1,
+        'status' => OrderStatus::PaymentPending,
+        'payment_status' => PaymentStatus::Pending,
+        'payment_expires_at' => now()->subMinute(),
+        'total_amount' => 12,
+        'currency' => 'usd',
+    ]);
+    $blocked->id = '00000000-0000-4000-8000-000000000001';
+    $blocked->save();
+    Payment::query()->create([
+        'order_id' => $blocked->id,
+        'stripe_payment_intent_id' => 'pi_stripe_down',
+        'amount' => 12,
+        'currency' => 'USD',
+        'status' => PaymentStatus::Pending,
+    ]);
+
+    $later = new Order([
+        'user_id' => 2,
+        'email' => 'later@example.com',
+        'store_id' => 1,
+        'status' => OrderStatus::PaymentPending,
+        'payment_status' => PaymentStatus::Pending,
+        'payment_expires_at' => now()->subMinute(),
+        'total_amount' => 8,
+        'currency' => 'usd',
+    ]);
+    $later->id = '00000000-0000-4000-8000-000000000002';
+    $later->save();
+    Payment::query()->create([
+        'order_id' => $later->id,
+        'stripe_payment_intent_id' => 'pi_later',
+        'amount' => 8,
+        'currency' => 'USD',
+        'status' => PaymentStatus::Pending,
+    ]);
+
+    $this->mock(PaymentGateway::class, function ($mock): void {
+        $mock->shouldReceive('cancel')->andReturnUsing(function (Payment $payment): string {
+            if ($payment->stripe_payment_intent_id === 'pi_stripe_down') {
+                throw new RuntimeException('stripe unavailable');
+            }
+
+            return 'canceled';
+        });
+    });
+
+    $this->artisan('order:expire-orders')->assertSuccessful();
+
+    expect($blocked->refresh()->status)->toBe(OrderStatus::PaymentPending)
+        ->and($later->refresh()->status)->toBe(OrderStatus::Cancelled)
+        ->and($later->cancel_reason)->toBe('payment_timeout');
+});
+
 it('republishes order.created once and then cancels a stuck reservation', function (): void {
     $order = Order::query()->create([
         'user_id' => 1,
@@ -176,6 +270,46 @@ it('republishes order.created once and then cancels a stuck reservation', functi
 
     $order->update(['reserve_deadline' => now()->subMinute()]);
     $this->artisan('order:expire-orders')->assertSuccessful();
+
+    expect($order->refresh()->status)->toBe(OrderStatus::Cancelled)
+        ->and($order->cancel_reason)->toBe('reserve_timeout');
+});
+
+it('cancels a reserved order after the stock reservation deadline', function (): void {
+    $order = Order::query()->create([
+        'user_id' => 1,
+        'email' => 'buyer@example.com',
+        'store_id' => 1,
+        'status' => OrderStatus::StockReserved,
+        'payment_status' => PaymentStatus::Pending,
+        'reserve_deadline' => now()->subMinute(),
+        'total_amount' => 12,
+        'currency' => 'usd',
+    ]);
+
+    $this->mock(PaymentGateway::class);
+    $this->artisan('order:expire-orders')->assertSuccessful();
+
+    expect($order->refresh()->status)->toBe(OrderStatus::Cancelled)
+        ->and($order->cancel_reason)->toBe('reserve_timeout');
+});
+
+it('cancels a reserved order when the warehouse reports that the reservation expired', function (): void {
+    $order = Order::query()->create([
+        'user_id' => 1,
+        'email' => 'buyer@example.com',
+        'store_id' => 1,
+        'status' => OrderStatus::StockReserved,
+        'payment_status' => PaymentStatus::Pending,
+        'total_amount' => 12,
+        'currency' => 'usd',
+    ]);
+
+    inventoryMessage([
+        'event' => 'stock.reservation_failed',
+        'order_id' => $order->id,
+        'reason' => 'reservation_expired',
+    ]);
 
     expect($order->refresh()->status)->toBe(OrderStatus::Cancelled)
         ->and($order->cancel_reason)->toBe('reserve_timeout');

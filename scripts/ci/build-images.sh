@@ -34,9 +34,13 @@ tar -xf "$base_tar" -C "$base_layout"
 REGISTRY="$registry" TAG="$tag" OUTPUT="$output" PHP_BASE="$base_layout" \
   docker buildx bake --allow="fs.read=${base_layout}" --file docker-bake.hcl default
 
-if [[ "$mode" == "--load" ]]; then
-  docker buildx build --load --tag catalog-minio:local \
+if [[ "$mode" == "--load" || "$mode" == "--push" ]]; then
+  output_flag=(--load)
+  if [[ "$mode" == "--push" ]]; then
+    output_flag=(--push)
+  fi
+  docker buildx build "${output_flag[@]}" --tag "${registry}/catalog-minio:${tag}" \
     --file catalog-service/docker/minio/Dockerfile catalog-service/docker/minio
-  docker buildx build --load --tag catalog-mc:local \
+  docker buildx build "${output_flag[@]}" --tag "${registry}/catalog-mc:${tag}" \
     --file catalog-service/docker/minio/Dockerfile.mc catalog-service/docker/minio
 fi

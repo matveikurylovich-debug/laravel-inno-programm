@@ -28,13 +28,15 @@ if [[ "${CI_PULL_IMAGES:-}" == "1" ]]; then
   docker compose pull \
     auth-app catalog-app order-app search-app notification-app \
     recommendation-app analytics-back frontend
-  docker buildx build --load --tag catalog-minio:local \
+  docker buildx build --load --tag "${IMAGE_REGISTRY}/catalog-minio:${IMAGE_TAG}" \
     --file catalog-service/docker/minio/Dockerfile catalog-service/docker/minio
-  docker buildx build --load --tag catalog-mc:local \
+  docker buildx build --load --tag "${IMAGE_REGISTRY}/catalog-mc:${IMAGE_TAG}" \
     --file catalog-service/docker/minio/Dockerfile.mc catalog-service/docker/minio
 else
   ./scripts/ci/build-images.sh --load
 fi
+
+./start.sh --write-jwt
 
 # Workers query application tables as soon as they start. Migrate first.
 # compose run starts postgres/redis/mongo for that app and leaves workers down.
@@ -62,4 +64,15 @@ curl_ok /up/order
 curl_ok /up/search
 curl_ok /up/notification
 curl_ok /api/catalog/v1/stores
+
+docker compose run --rm --no-deps auth-app php artisan auth:create-admin smoke@example.test --password=SmokePass123456 --no-interaction
+login_code="$(curl -ksS -o /tmp/smoke-login -w '%{http_code}' \
+  -H 'content-type: application/json' \
+  -H 'accept: application/json' \
+  -d '{"email":"smoke@example.test","password":"SmokePass123456"}' \
+  "${gateway}/api/auth/login")"
+echo "/api/auth/login -> ${login_code}"
+[[ "$login_code" == "200" ]]
+grep -q challenge_id /tmp/smoke-login
+
 test -z "$(docker compose ps --status restarting -q)"

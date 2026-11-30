@@ -4,7 +4,9 @@ declare(strict_types=1);
 
 namespace App\Providers;
 
+use App\Contracts\ProcessedEventStore;
 use App\Contracts\ProductIndex;
+use App\Integrations\Elasticsearch\ElasticsearchProcessedEventStore;
 use App\Integrations\Elasticsearch\ElasticsearchProductIndex;
 use Elastic\Elasticsearch\Client;
 use Elastic\Elasticsearch\ClientBuilder;
@@ -36,6 +38,7 @@ class AppServiceProvider extends ServiceProvider
         });
 
         $this->app->singleton(ProductIndex::class, ElasticsearchProductIndex::class);
+        $this->app->singleton(ProcessedEventStore::class, ElasticsearchProcessedEventStore::class);
     }
 
     public function boot(): void

@@ -33,7 +33,7 @@ RUN set -eux; \
     php artisan route:cache; \
     php artisan view:cache; \
     php artisan event:cache; \
-    chown -R www-data:www-data storage bootstrap/cache
+    chown -R www-data:www-data storage bootstrap/cache public
 USER www-data
 
 # 3. dev: composer и перечитывание файлов для bind-mount (compose.dev.yaml: target: dev)

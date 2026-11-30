@@ -7,6 +7,7 @@ namespace App\Services\Stock;
 use App\Messaging\Producers\CatalogEventsProducer;
 use App\Models\Stock;
 use App\Services\Products\CatalogCacheService;
+use Illuminate\Support\Facades\DB;
 
 class StockAvailability
 {
@@ -17,7 +18,11 @@ class StockAvailability
 
     public function publish(int $productId): void
     {
-        $stocks = Stock::query()->where('product_id', $productId)->orderBy('id')->get();
+        $stocks = Stock::query()->where('product_id', $productId)->orderBy('id');
+        if (DB::getDriverName() === 'pgsql') {
+            $stocks->lockForUpdate();
+        }
+        $stocks = $stocks->get();
 
         if ($stocks->isEmpty()) {
             return;
@@ -38,8 +43,10 @@ class StockAvailability
 
         $available = array_sum(array_column($locations, 'available'));
 
-        $this->cache->forgetProduct($productId);
-        $this->cache->forgetProductList($storeId);
         $this->events->stockChanged($productId, $storeId, $available, $locations);
+        DB::afterCommit(function () use ($productId, $storeId): void {
+            $this->cache->forgetProduct($productId);
+            $this->cache->forgetProductList($storeId);
+        });
     }
 }

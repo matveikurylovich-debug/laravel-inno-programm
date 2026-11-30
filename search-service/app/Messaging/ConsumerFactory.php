@@ -4,9 +4,12 @@ declare(strict_types=1);
 
 namespace App\Messaging;
 
+use App\Contracts\ProcessedEventStore;
 use App\Exceptions\NonRetryableException;
+use Ecommerce\PlatformKit\Messaging\EventEnvelope;
 use Ecommerce\PlatformKit\Messaging\NonRetryableMessageException;
 use Illuminate\Container\Attributes\Config;
+use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Sleep;
 use Junges\Kafka\Contracts\ConsumerMessage;
 use Junges\Kafka\Contracts\MessageConsumer;
@@ -51,18 +54,43 @@ class ConsumerFactory
             ])
             ->withDlq($dlq)
             ->withHandler(static function (ConsumerMessage $message, MessageConsumer $consumer) use ($handler, $retries, $backoffMs): void {
+                $eventId = self::eventId($message);
+                $inbox = resolve(ProcessedEventStore::class);
                 $attempt = 0;
 
                 while (true) {
+                    $claimed = false;
+
                     try {
+                        if ($eventId !== null) {
+                            if (! $inbox->claim($eventId)) {
+                                $consumer->commit($message);
+
+                                return;
+                            }
+                            $claimed = true;
+                        }
+
                         $handler($message, $consumer);
                         $consumer->commit($message);
 
                         return;
                     } catch (NonRetryableException|NonRetryableMessageException $exception) {
+                        if ($claimed && $eventId !== null) {
+                            $inbox->release($eventId);
+                        }
+
                         throw $exception;
                     } catch (Throwable $exception) {
+                        if ($claimed && $eventId !== null) {
+                            $inbox->release($eventId);
+                        }
                         if ($attempt >= $retries) {
+                            Log::warning('Сообщение Kafka исчерпало попытки и уйдёт в DLQ', [
+                                'event_id' => $eventId,
+                                'exception' => $exception,
+                            ]);
+
                             throw $exception;
                         }
 
@@ -75,5 +103,18 @@ class ConsumerFactory
             })
             ->build()
             ->consume();
+    }
+
+    private static function eventId(ConsumerMessage $message): ?string
+    {
+        $body = $message->getBody();
+        if (! is_array($body)) {
+            return null;
+        }
+
+        $flat = EventEnvelope::flatten($body);
+        $eventId = $flat['event_id'] ?? null;
+
+        return is_string($eventId) && $eventId !== '' ? $eventId : null;
     }
 }

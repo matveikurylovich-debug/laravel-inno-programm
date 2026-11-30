@@ -10,6 +10,7 @@ use Illuminate\Console\Attributes\Description;
 use Illuminate\Console\Attributes\Signature;
 use Illuminate\Console\Command;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Sleep;
 use Junges\Kafka\Facades\Kafka;
 use Junges\Kafka\Message\Message;
@@ -36,11 +37,18 @@ class RelayOutboxCommand extends Command
 
     public function publishBatch(int $batch): int
     {
-        $rows = CatalogOutbox::query()
-            ->whereNull('published_at')
-            ->orderBy('id')
-            ->limit($batch)
-            ->get();
+        $rows = DB::transaction(function () use ($batch) {
+            $query = CatalogOutbox::query()
+                ->whereNull('published_at')
+                ->whereNull('dead_at')
+                ->orderBy('id')
+                ->limit($batch);
+            if (DB::getDriverName() === 'pgsql') {
+                $query->lock('FOR UPDATE SKIP LOCKED');
+            }
+
+            return $query->get();
+        });
 
         $count = 0;
         foreach ($rows as $row) {
@@ -60,9 +68,20 @@ class RelayOutboxCommand extends Command
                 ])->save();
                 $count++;
             } catch (Throwable $exception) {
-                $row->forceFill(['attempts' => $row->attempts + 1])->save();
+                $attempts = (int) $row->attempts + 1;
+                $dead = $attempts >= 5;
+                $row->forceFill([
+                    'attempts' => $attempts,
+                    'dead_at' => $dead ? now() : null,
+                ])->save();
+                if ($dead) {
+                    Log::warning('Строка catalog outbox помечена dead и больше не публикуется', [
+                        'id' => $row->id,
+                        'event' => $row->event,
+                        'exception' => $exception,
+                    ]);
+                }
                 report($exception);
-                break;
             }
         }
 

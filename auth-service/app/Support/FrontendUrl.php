@@ -8,19 +8,14 @@ use Illuminate\Http\Request;
 
 final class FrontendUrl
 {
-    public static function baseFor(Request $request): string
+    public static function baseFor(): string
     {
-        $origin = self::normalize($request->headers->get('Origin'));
-        if ($origin !== null && self::isAllowed($request, $origin)) {
-            return $origin;
-        }
-
         $configured = self::configured();
         if ($configured !== '') {
             return $configured;
         }
 
-        return self::normalize($request->getSchemeAndHttpHost()) ?? 'http://localhost';
+        return 'http://localhost:3000';
     }
 
     public static function isAllowed(Request $request, string $origin): bool
@@ -30,18 +25,10 @@ final class FrontendUrl
             return false;
         }
 
-        foreach (self::allowed($request) as $expected) {
-            if (hash_equals($expected, $normalized)) {
-                return true;
-            }
-        }
-
-        $originHost = parse_url($normalized, PHP_URL_HOST);
-        $requestHost = $request->getHost();
-
-        return is_string($originHost)
-            && $originHost !== ''
-            && strcasecmp($originHost, $requestHost) === 0;
+        return array_any(
+            self::allowed($request),
+            fn (string $expected): bool => hash_equals($expected, $normalized),
+        );
     }
 
     /**

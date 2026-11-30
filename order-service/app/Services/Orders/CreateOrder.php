@@ -9,6 +9,7 @@ use App\Enums\OrderEventType;
 use App\Enums\OrderStatus;
 use App\Enums\PaymentStatus;
 use App\Exceptions\ProductsUnavailable;
+use App\Exceptions\TooManyOpenOrders;
 use App\Messaging\Messages\OrderCreated;
 use App\Models\Order;
 use App\Models\ProductSnapshot;
@@ -50,6 +51,21 @@ final readonly class CreateOrder
         }
 
         return DB::transaction(function () use ($data, $lines, $snapshots): Order {
+            $openQuery = Order::query()
+                ->where('user_id', $data->userId)
+                ->whereIn('status', [
+                    OrderStatus::Created,
+                    OrderStatus::StockReserved,
+                    OrderStatus::PaymentPending,
+                ]);
+            if (DB::getDriverName() === 'pgsql') {
+                $openQuery->lockForUpdate();
+            }
+            $open = count($openQuery->pluck('id')->all());
+            if ($open >= 3) {
+                throw new TooManyOpenOrders;
+            }
+
             $items = [];
             $total = '0.00';
 

@@ -14,7 +14,8 @@ import (
 )
 
 const (
-	queueName = "analytics.events"
+	// v2: a new name so an existing classic queue analytics.events is not redeclared as quorum.
+	queueName = "analytics.events.v2"
 	dlxName   = "analytics.events.dlx"
 	dlqName   = "analytics.events.dlq"
 )
@@ -260,8 +261,9 @@ func requeueBatch(delivery amqp.Delivery) error {
 }
 
 func reject(delivery amqp.Delivery) {
+	slog.Error("analytics message moved to dlq", "routing_key", delivery.RoutingKey)
 	if err := delivery.Reject(false); err != nil {
-		slog.Error("reject failed", "err", err, "body", string(delivery.Body))
+		slog.Error("reject failed", "err", err)
 	}
 }
 

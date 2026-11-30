@@ -97,25 +97,37 @@ class InventoryEventsConsumer
     {
         $order = $this->findOrder($payload);
 
-        $this->lock->attempt((string) $order->id, function (?Order $locked): void {
-            if (! $locked instanceof Order || $locked->status !== OrderStatus::Created) {
+        $reason = is_string($payload['reason'] ?? null) && $payload['reason'] !== ''
+            ? $payload['reason']
+            : 'stock_unavailable';
+
+        $this->lock->attempt((string) $order->id, function (?Order $locked) use ($reason): void {
+            if (! $locked instanceof Order) {
                 return;
             }
 
+            $expiredReserve = $locked->status === OrderStatus::StockReserved && $reason === 'reservation_expired';
+            if ($locked->status !== OrderStatus::Created && ! $expiredReserve) {
+                return;
+            }
+
+            $previousStatus = $locked->status->value;
             $locked->transitionTo(OrderStatus::Cancelled);
-            $locked->update(['cancel_reason' => 'stock_unavailable']);
+            $locked->update([
+                'cancel_reason' => $expiredReserve ? 'reserve_timeout' : 'stock_unavailable',
+            ]);
 
             $this->outbox->record(
                 OrderEventType::Cancelled->value,
                 'Order',
                 (string) $locked->id,
-                OrderCancelled::toPayload($locked, OrderStatus::Created->value),
+                OrderCancelled::toPayload($locked, $previousStatus),
             );
         });
 
-        Log::warning('Заказ отменён: нет товара на складе', [
+        Log::warning('Заказ отменён по событию склада', [
             'order_id' => $order->id,
-            'reason' => 'stock_unavailable',
+            'reason' => $reason,
         ]);
     }
 

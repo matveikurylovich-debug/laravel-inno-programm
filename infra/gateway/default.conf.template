@@ -18,13 +18,31 @@ map $http_authorization $edge_authorization {
 }
 
 server {
+    listen 80 default_server;
+    server_name _;
+    server_tokens off;
+    return 444;
+}
+
+server {
     listen 80;
+    server_name ${GATEWAY_SERVER_NAME};
     server_tokens off;
     return 308 https://$host$request_uri;
 }
 
 server {
+    listen 443 ssl default_server;
+    server_name _;
+    server_tokens off;
+    ssl_certificate /etc/nginx/certs/localhost.crt;
+    ssl_certificate_key /etc/nginx/certs/localhost.key;
+    return 444;
+}
+
+server {
     listen 443 ssl;
+    server_name ${GATEWAY_SERVER_NAME};
     server_tokens off;
     ssl_certificate /etc/nginx/certs/localhost.crt;
     ssl_certificate_key /etc/nginx/certs/localhost.key;

@@ -404,7 +404,7 @@ services:
     build:
       context: ./catalog-service/docker/minio
       dockerfile: Dockerfile
-    image: catalog-minio:local
+    image: ${IMAGE_REGISTRY:-ghcr.io/matveikurylovich-debug}/catalog-minio:${IMAGE_TAG:-local}
     restart: unless-stopped
     command: ["server", "/data", "--console-address", ":9001"]
     environment:
@@ -424,7 +424,7 @@ services:
     build:
       context: ./catalog-service/docker/minio
       dockerfile: Dockerfile.mc
-    image: catalog-mc:local
+    image: ${IMAGE_REGISTRY:-ghcr.io/matveikurylovich-debug}/catalog-mc:${IMAGE_TAG:-local}
     restart: 'no'
     depends_on:
       minio: { condition: service_healthy }
@@ -555,7 +555,6 @@ services:
       - payment_intent.succeeded,payment_intent.payment_failed,refund.updated,refund.failed
       - --forward-to
       - http://order-nginx/webhooks/stripe
-      - --print-secret
     depends_on:
       order-nginx: { condition: service_healthy }
     networks: [apps, egress]
@@ -914,11 +913,13 @@ services:
   gateway:
     image: nginx:1.27-alpine
     restart: unless-stopped
+    environment:
+      GATEWAY_SERVER_NAME: "${GATEWAY_SERVER_NAME:-localhost 127.0.0.1}"
     ports:
       - "${GATEWAY_HTTPS_PORT:-443}:443"
       - "${GATEWAY_HTTP_PORT:-80}:80"
     volumes:
-      - ./infra/gateway/default.conf:/etc/nginx/conf.d/default.conf:ro
+      - ./infra/gateway/default.conf.template:/etc/nginx/templates/default.conf.template:ro
       - ./infra/certs:/etc/nginx/certs:ro
     networks: [edge]
     healthcheck:

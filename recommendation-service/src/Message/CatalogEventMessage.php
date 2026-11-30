@@ -12,6 +12,7 @@ final class CatalogEventMessage
     public function __construct(
         public string $eventType,
         public array $payload,
+        public ?string $eventId = null,
     ) {
     }
 

@@ -78,6 +78,6 @@ class User extends Authenticatable
 
     public function sendPasswordResetNotification(mixed $token): void
     {
-        event(new PasswordResetLinkRequested($this, (string) $token, FrontendUrl::baseFor(request())));
+        event(new PasswordResetLinkRequested($this, (string) $token, FrontendUrl::baseFor()));
     }
 }

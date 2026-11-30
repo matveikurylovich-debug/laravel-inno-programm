@@ -127,12 +127,19 @@ it('redacts sensitive secrets recursively and configures NotificationLog for nat
             'code' => '222222',
             'reset_url' => 'https://example.com/reset-nested',
             'ttl_minutes' => 5,
+            'nested' => [
+                'verification_url' => 'https://evil.example/verify',
+                'ok' => true,
+            ],
         ],
     ]);
 
     expect($redacted)->not->toHaveKey('code')
         ->and($redacted)->not->toHaveKey('reset_url')
-        ->and($redacted['data'])->toBe(['ttl_minutes' => 5]);
+        ->and($redacted['data'])->toBe([
+            'ttl_minutes' => 5,
+            'nested' => ['ok' => true],
+        ]);
 
     $model = new NotificationLog;
     expect($model->getTable())->toBe('notification_logs')

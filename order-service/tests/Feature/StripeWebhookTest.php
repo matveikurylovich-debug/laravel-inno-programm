@@ -7,6 +7,7 @@ use App\Enums\PaymentStatus;
 use App\Models\Order;
 use App\Models\OutboxMessage;
 use App\Models\Payment;
+use Illuminate\Support\Facades\DB;
 
 function stripeSignature(string $payload, string $secret): string
 {
@@ -72,6 +73,56 @@ it('updates the order from a valid payment failed webhook', function (): void {
     expect($order->status)->toBe(OrderStatus::PaymentPending)
         ->and($order->payment_status)->toBe(PaymentStatus::Failed)
         ->and($order->payment->status)->toBe(PaymentStatus::Failed);
+});
+
+it('forgets a stripe event when the handler fails so stripe can retry', function (): void {
+    $order = Order::query()->create([
+        'user_id' => 1,
+        'email' => 'buyer@example.com',
+        'store_id' => 1,
+        'status' => OrderStatus::PaymentPending,
+        'payment_status' => PaymentStatus::Pending,
+        'total_amount' => 12,
+        'currency' => 'usd',
+    ]);
+    Payment::query()->create([
+        'order_id' => $order->id,
+        'stripe_payment_intent_id' => 'pi_boom',
+        'amount' => 12,
+        'currency' => 'USD',
+        'status' => PaymentStatus::Pending,
+    ]);
+    Payment::updating(static function (): void {
+        throw new RuntimeException('handler failed');
+    });
+
+    $payload = json_encode([
+        'id' => 'evt_boom',
+        'object' => 'event',
+        'type' => 'payment_intent.succeeded',
+        'data' => [
+            'object' => [
+                'id' => 'pi_boom',
+                'object' => 'payment_intent',
+                'metadata' => ['order_id' => $order->id],
+            ],
+        ],
+    ], JSON_THROW_ON_ERROR);
+
+    $this->call(
+        'POST',
+        '/webhooks/stripe',
+        [],
+        [],
+        [],
+        [
+            'HTTP_STRIPE_SIGNATURE' => stripeSignature($payload, 'whsec_test_secret'),
+            'CONTENT_TYPE' => 'application/json',
+        ],
+        $payload,
+    )->assertStatus(500);
+
+    expect(DB::table('stripe_events')->where('event_id', 'evt_boom')->exists())->toBeFalse();
 });
 
 it('rejects an invalid webhook signature', function (): void {

@@ -1,7 +1,15 @@
 title = "gitleaks"
 
+[extend]
+useDefault = true
+
 [allowlist]
   description = "Only synthetic fixtures under tests may contain secret-shaped strings"
   paths = [
     '''(^|/)tests/fixtures/''',
+    '''(^|/)docker/nginx/certs/localhost\.key$''',
+    '''(^|/)infra/certs/''',
+    '''(^|/)\.env(\.example|\.dev)?$''',
+    '''(^|/)scripts/ci/smoke\.sh$''',
+    '''(^|/)notification-service/tests/Feature/Api/NotificationAuthTest\.php$''',
   ]

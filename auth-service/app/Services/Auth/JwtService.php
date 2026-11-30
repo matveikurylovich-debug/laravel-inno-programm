@@ -233,12 +233,13 @@ class JwtService implements TokenService
 
     private function signer(): AccessTokenSigner
     {
-        if ($this->privateKeyPath === '' || ! is_file($this->privateKeyPath)) {
+        $pem = is_readable($this->privateKeyPath) ? file_get_contents($this->privateKeyPath) : false;
+        if (! is_string($pem) || $pem === '' || openssl_pkey_get_private($pem) === false) {
             throw new TokenInfrastructureException('JWT access private key is missing.');
         }
 
         return new AccessTokenSigner(
-            privateKeyPem: (string) file_get_contents($this->privateKeyPath),
+            privateKeyPem: $pem,
             kid: $this->kid,
             issuer: $this->issuer,
             audience: $this->audience,
