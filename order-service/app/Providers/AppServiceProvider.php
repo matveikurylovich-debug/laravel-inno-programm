@@ -6,7 +6,10 @@ namespace App\Providers;
 
 use App\Contracts\PaymentGateway;
 use App\Integrations\Stripe\StripePaymentGateway;
+use Illuminate\Cache\RateLimiting\Limit;
 use Illuminate\Contracts\Foundation\Application;
+use Illuminate\Http\Request;
+use Illuminate\Support\Facades\RateLimiter;
 use Illuminate\Support\ServiceProvider;
 use RuntimeException;
 use Stripe\StripeClient;
@@ -44,6 +47,9 @@ class AppServiceProvider extends ServiceProvider
      */
     public function boot(): void
     {
+        RateLimiter::for('orders', fn (Request $request): Limit => Limit::perMinute(30)
+            ->by((string) ($request->user()?->getAuthIdentifier() ?? $request->ip())));
+
         if ($this->app->environment('local', 'testing')) {
             return;
         }

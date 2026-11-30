@@ -5,8 +5,10 @@ declare(strict_types=1);
 namespace App\Messaging;
 
 use App\Exceptions\NonRetryableException;
+use Ecommerce\PlatformKit\Messaging\EventEnvelope;
 use Ecommerce\PlatformKit\Messaging\NonRetryableMessageException;
 use Illuminate\Container\Attributes\Config;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Sleep;
 use Junges\Kafka\Contracts\ConsumerMessage;
 use Junges\Kafka\Contracts\MessageConsumer;
@@ -51,11 +53,21 @@ class ConsumerFactory
             ])
             ->withDlq($dlq)
             ->withHandler(static function (ConsumerMessage $message, MessageConsumer $consumer) use ($handler, $retries, $backoffMs): void {
+                $eventId = self::eventId($message);
+                if ($eventId !== null && Cache::has('inbox:'.$eventId)) {
+                    $consumer->commit($message);
+
+                    return;
+                }
+
                 $attempt = 0;
 
                 while (true) {
                     try {
                         $handler($message, $consumer);
+                        if ($eventId !== null) {
+                            Cache::forever('inbox:'.$eventId, 1);
+                        }
                         $consumer->commit($message);
 
                         return;
@@ -75,5 +87,18 @@ class ConsumerFactory
             })
             ->build()
             ->consume();
+    }
+
+    private static function eventId(ConsumerMessage $message): ?string
+    {
+        $body = $message->getBody();
+        if (! is_array($body)) {
+            return null;
+        }
+
+        $flat = EventEnvelope::flatten($body);
+        $eventId = $flat['event_id'] ?? null;
+
+        return is_string($eventId) && $eventId !== '' ? $eventId : null;
     }
 }

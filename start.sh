@@ -65,16 +65,44 @@ prepare_env() {
   done
 }
 
-ensure_jwt_keys() {
-  local jwt_dir=".secrets/jwt"
+write_jwt_material() {
+  local owner jwt_dir kid previous image
+  jwt_dir="${PWD}/.secrets/jwt"
   mkdir -p "$jwt_dir"
-  if [[ ! -f "$jwt_dir/current.pem" ]]; then
-    openssl genpkey -algorithm RSA -pkeyopt rsa_keygen_bits:2048 -out "$jwt_dir/current.pem"
-    openssl pkey -in "$jwt_dir/current.pem" -pubout -out "$jwt_dir/current.pub.pem"
-    chmod 600 "$jwt_dir/current.pem"
+  if [[ "$START_ENV" == local ]]; then
+    owner="$(id -u):$(id -g)"
+  else
+    owner="33:33"
   fi
-  export JWT_ACCESS_KID="${JWT_ACCESS_KID:-auth-1}"
-  php scripts/jwt/write-jwks.php "$jwt_dir"
+  kid="${JWT_ACCESS_KID:-auth-1}"
+  previous="${JWT_ACCESS_PREVIOUS_KID:-}"
+  export JWT_ACCESS_KID="$kid"
+  image="ecommerce-php-base:8.5"
+  if ! docker image inspect "$image" >/dev/null 2>&1; then
+    image="${IMAGE_REGISTRY:-ghcr.io/matveikurylovich-debug}/ecommerce-auth:${IMAGE_TAG:-local}"
+  fi
+  docker run --rm --user 0 --entrypoint chown \
+    -v "${jwt_dir}:/jwt" \
+    "$image" \
+    -R "${owner}" /jwt
+  docker run --rm --user "${owner}" --entrypoint sh \
+    -e "JWT_ACCESS_KID=${kid}" \
+    -e "JWT_ACCESS_PREVIOUS_KID=${previous}" \
+    -v "${jwt_dir}:/jwt" \
+    -v "${PWD}/scripts/jwt/write-jwks.php:/write-jwks.php:ro" \
+    "$image" \
+    -c 'if [ ! -s /jwt/current.pem ]; then openssl genpkey -algorithm RSA -pkeyopt rsa_keygen_bits:2048 -out /jwt/current.pem && openssl pkey -in /jwt/current.pem -pubout -out /jwt/current.pub.pem; fi; chmod 600 /jwt/current.pem; php /write-jwks.php /jwt'
+}
+
+gateway_server_name() {
+  local url host
+  url="$(env_value PUBLIC_URL)"
+  [[ -n "$url" ]] || url="https://localhost"
+  host="${url#*://}"
+  host="${host%%/*}"
+  host="${host%%:*}"
+  [[ -n "$host" ]] || host="localhost"
+  printf '%s localhost 127.0.0.1' "$host"
 }
 
 stripe_key_ok() {
@@ -155,8 +183,14 @@ ensure_certs() {
 }
 
 prepare_env
-ensure_jwt_keys
-[[ "${1:-}" == "--prepare-env" ]] && exit 0
+export GATEWAY_SERVER_NAME="${GATEWAY_SERVER_NAME:-$(gateway_server_name)}"
+if [[ "${1:-}" == "--prepare-env" ]]; then
+  exit 0
+fi
+if [[ "${1:-}" == "--write-jwt" ]]; then
+  write_jwt_material
+  exit 0
+fi
 
 stripe_ready=0
 if [[ "$START_ENV" == local ]] && stripe_configured; then
@@ -175,6 +209,7 @@ ensure_certs
 docker compose config --quiet
 ensure_edge_network
 docker compose --profile php-base build php-base
+write_jwt_material
 docker compose build
 
 if [[ "$START_ENV" == local ]]; then
@@ -204,17 +239,15 @@ if [[ -n "${ADMIN_EMAIL:-}" ]]; then
 fi
 docker compose run --rm --no-deps recommendation-app php bin/console doctrine:migrations:migrate --no-interaction
 docker compose run --rm --no-deps search-app php artisan search:setup-index
+if [[ "$START_ENV" != local ]]; then
+  docker compose run --rm --no-deps --user 0 --entrypoint chown catalog-app -R www-data:www-data /var/www/html/public
+fi
 docker compose run --rm --no-deps catalog-app php artisan filament:upgrade
 
 profiles=()
 if [[ "$stripe_ready" == 1 ]]; then
-  docker compose --profile stripe up -d stripe-cli
-  webhook_secret=""
-  for _ in $(seq 1 30); do
-    webhook_secret="$(docker compose logs stripe-cli 2>/dev/null | grep -oE 'whsec_[A-Za-z0-9]+' | tail -n 1 || true)"
-    [[ -n "$webhook_secret" ]] && break
-    sleep 1
-  done
+  webhook_output="$(docker compose --profile stripe run --rm --no-deps stripe-cli listen --print-secret)"
+  webhook_secret="$(printf '%s\n' "$webhook_output" | grep -oE 'whsec_[A-Za-z0-9]+' | tail -n 1 || true)"
   if [[ -z "$webhook_secret" ]]; then
     printf 'stripe listen не выдал STRIPE_WEBHOOK_SECRET. Проверьте STRIPE_SECRET_KEY.\n' >&2
     exit 1

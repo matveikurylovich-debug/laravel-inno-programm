@@ -78,6 +78,14 @@ class StockReservationService
                 ->get();
 
             if ($reservations->isEmpty()) {
+                $alreadyCommitted = StockReservation::query()
+                    ->where('order_id', $orderId)
+                    ->where('status', ReservationStatus::Confirmed)
+                    ->exists();
+                if ($alreadyCommitted) {
+                    return true;
+                }
+
                 $this->inventory->emitCommitFailed($orderId, $storeId, 'reservation-missing');
 
                 return false;

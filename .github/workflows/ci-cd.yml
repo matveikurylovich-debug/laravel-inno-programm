@@ -410,11 +410,11 @@ jobs:
           scp -i ~/.ssh/id_stage -o StrictHostKeyChecking=yes \
             compose.yaml "$STAGE_USER@$STAGE_IP:~/app/compose.yaml"
           scp -i ~/.ssh/id_stage -o StrictHostKeyChecking=yes \
-            infra/gateway/default.conf "$STAGE_USER@$STAGE_IP:~/app/infra/gateway/default.conf"
+            infra/gateway/default.conf.template "$STAGE_USER@$STAGE_IP:~/app/infra/gateway/default.conf.template"
           scp -i ~/.ssh/id_stage -o StrictHostKeyChecking=yes \
             infra/kafka/init-topics.sh "$STAGE_USER@$STAGE_IP:~/app/infra/kafka/init-topics.sh"
           scp -i ~/.ssh/id_stage -o StrictHostKeyChecking=yes \
-            infra/rabbitmq/definitions.json infra/rabbitmq/20-definitions.conf "$STAGE_USER@$STAGE_IP:~/app/infra/rabbitmq/"
+            infra/rabbitmq/definitions.json infra/rabbitmq/20-definitions.conf infra/rabbitmq/ensure-user.sh "$STAGE_USER@$STAGE_IP:~/app/infra/rabbitmq/"
           for svc in auth catalog order search notification recommendation; do
             scp -i ~/.ssh/id_stage -o StrictHostKeyChecking=yes \
               "${svc}-service/docker/nginx/default.conf" "$STAGE_USER@$STAGE_IP:~/app/${svc}-service/docker/nginx/default.conf"

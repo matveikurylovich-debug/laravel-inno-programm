@@ -57,8 +57,26 @@ class AppServiceProvider extends ServiceProvider
         $tooling = ['package:discover', 'config:clear', 'config:cache', 'key:generate', 'about', 'list', 'test'];
         $path = getenv('JWT_ACCESS_PRIVATE_KEY_PATH');
 
-        if (! in_array($command, $tooling, true) && ! str_contains($argv0, 'phpstan') && ! $this->app->runningInConsole() && (! is_string($path) || $path === '' || ! is_file($path))) {
-            throw new RuntimeException('Закрытый ключ access-токена не найден, запустите ./start.sh');
+        if (in_array($command, $tooling, true) || str_contains($argv0, 'phpstan') || $this->app->runningInConsole()) {
+            return;
         }
+
+        if (! self::privateKeyReadable($path)) {
+            throw new RuntimeException('Закрытый ключ access-токена недоступен для чтения, запустите ./start.sh');
+        }
+    }
+
+    private static function privateKeyReadable(mixed $path): bool
+    {
+        if (! is_string($path) || $path === '' || ! is_readable($path)) {
+            return false;
+        }
+
+        $pem = file_get_contents($path);
+        if (! is_string($pem) || $pem === '') {
+            return false;
+        }
+
+        return openssl_pkey_get_private($pem) !== false;
     }
 }

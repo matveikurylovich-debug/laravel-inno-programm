@@ -10,6 +10,7 @@ use App\Services\Orders\CancelOrder;
 use App\Services\Orders\CreateOrder;
 use Illuminate\Console\Command;
 use Override;
+use Throwable;
 
 class ExpireOrdersCommand extends Command
 {
@@ -27,7 +28,12 @@ class ExpireOrdersCommand extends Command
             ->where('payment_expires_at', '<=', now())
             ->orderBy('id')
             ->each(function (Order $order) use ($cancelOrder): void {
-                $cancelOrder->cancel($order, 'payment_timeout');
+                try {
+                    $cancelOrder->cancel($order, 'payment_timeout');
+                } catch (Throwable $exception) {
+                    report($exception);
+                    $this->error("Заказ {$order->id} не истёк: {$exception->getMessage()}");
+                }
             });
 
         Order::query()
@@ -36,13 +42,18 @@ class ExpireOrdersCommand extends Command
             ->where('reserve_deadline', '<=', now())
             ->orderBy('id')
             ->each(function (Order $order) use ($cancelOrder, $createOrder): void {
-                if ($order->reserve_republished_at !== null) {
-                    $cancelOrder->cancel($order, 'reserve_timeout');
+                try {
+                    if ($order->reserve_republished_at !== null) {
+                        $cancelOrder->cancel($order, 'reserve_timeout');
 
-                    return;
+                        return;
+                    }
+
+                    $createOrder->republish($order);
+                } catch (Throwable $exception) {
+                    report($exception);
+                    $this->error("Заказ {$order->id} не истёк: {$exception->getMessage()}");
                 }
-
-                $createOrder->republish($order);
             });
 
         return self::SUCCESS;

@@ -52,34 +52,38 @@ class StripeWebhookController extends Controller
             return ProblemJson::make(Response::HTTP_BAD_REQUEST, 'Invalid signature');
         }
 
-        $inserted = DB::table('stripe_events')->insertOrIgnore([
-            'event_id' => $event['id'],
-            'type' => $event['type'],
-            'created_at' => now(),
-        ]);
+        $outcome = DB::transaction(function () use ($event): string {
+            $inserted = DB::table('stripe_events')->insertOrIgnore([
+                'event_id' => $event['id'],
+                'type' => $event['type'],
+                'created_at' => now(),
+            ]);
 
-        if ($inserted === 0) {
-            return response()->json(['status' => 'duplicate'], Response::HTTP_OK);
-        }
+            if ($inserted === 0) {
+                return 'duplicate';
+            }
 
-        $object = $event['object'];
-        $objectType = is_string($object['object'] ?? null) ? $object['object'] : null;
+            $object = $event['object'];
+            $objectType = is_string($object['object'] ?? null) ? $object['object'] : null;
 
-        match ($event['type']) {
-            'payment_intent.succeeded' => $objectType === 'payment_intent'
-                ? $this->paymentSucceeded->handle($object)
-                : null,
-            'payment_intent.payment_failed' => $objectType === 'payment_intent'
-                ? $this->paymentFailed->handle($object)
-                : null,
-            'refund.created', 'refund.updated', 'refund.failed' => $objectType === 'refund'
-                ? $this->refundPayment->handle($object)
-                : null,
-            default => Log::info('Stripe Webhook пропущен (не обрабатывается сагой)', [
-                'event_type' => $event['type'],
-            ]),
-        };
+            match ($event['type']) {
+                'payment_intent.succeeded' => $objectType === 'payment_intent'
+                    ? $this->paymentSucceeded->handle($object)
+                    : null,
+                'payment_intent.payment_failed' => $objectType === 'payment_intent'
+                    ? $this->paymentFailed->handle($object)
+                    : null,
+                'refund.created', 'refund.updated', 'refund.failed' => $objectType === 'refund'
+                    ? $this->refundPayment->handle($object)
+                    : null,
+                default => Log::info('Stripe Webhook пропущен (не обрабатывается сагой)', [
+                    'event_type' => $event['type'],
+                ]),
+            };
 
-        return response()->json(['status' => 'success'], Response::HTTP_OK);
+            return 'success';
+        });
+
+        return response()->json(['status' => $outcome], Response::HTTP_OK);
     }
 }

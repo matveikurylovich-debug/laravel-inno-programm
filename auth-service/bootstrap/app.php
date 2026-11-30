@@ -21,6 +21,17 @@ return Application::configure(basePath: dirname(__DIR__))
             at: ['172.28.0.0/16', '172.20.0.0/12'],
             headers: Request::HEADER_X_FORWARDED_FOR | Request::HEADER_X_FORWARDED_PROTO,
         );
+        $middleware->trustHosts(at: static function (): array {
+            $patterns = ['^localhost$', '^127\.0\.0\.1$'];
+            foreach ([config('app.url'), config('app.frontend_url')] as $url) {
+                $host = parse_url((string) $url, PHP_URL_HOST);
+                if (is_string($host) && $host !== '') {
+                    $patterns[] = '^'.preg_quote($host, '/').'$';
+                }
+            }
+
+            return array_values(array_unique($patterns));
+        });
         $middleware->api(prepend: [StartBrowserSession::class]);
         $middleware->alias([
             'role' => EnsureRole::class,

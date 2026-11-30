@@ -28,7 +28,9 @@ class DlqReplayCommand extends Command
         $this->info($replay ? "Переигрываем {$topic} → {$source}" : "Читаем {$topic}");
 
         Kafka::consumer([$topic])
-            ->withConsumerGroupId('dlq-replay-'.substr(sha1($topic), 0, 12))
+            ->withConsumerGroupId($replay
+                ? 'dlq-replay-'.substr(sha1($topic), 0, 12)
+                : 'dlq-peek-'.bin2hex(random_bytes(6)))
             ->withOptions(['auto.offset.reset' => 'earliest'])
             ->stopAfterLastMessage()
             ->withHandler(function ($message) use ($replay, $source): void {

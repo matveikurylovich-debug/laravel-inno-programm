@@ -35,6 +35,15 @@ fi
 set_env_var COMPOSE_FILE compose.yaml
 set_env_var IMAGE_TAG "$tag"
 
+if [[ -z "${GATEWAY_SERVER_NAME:-}" ]]; then
+  public_url="${PUBLIC_URL:-https://localhost}"
+  public_host="${public_url#*://}"
+  public_host="${public_host%%/*}"
+  public_host="${public_host%%:*}"
+  [[ -n "$public_host" ]] || public_host="localhost"
+  export GATEWAY_SERVER_NAME="${public_host} localhost 127.0.0.1"
+fi
+
 rollback() {
   if [[ -z "$previous" || "$previous" == "$tag" ]]; then
     echo "smoke failed and there is no previous tag to roll back to" >&2

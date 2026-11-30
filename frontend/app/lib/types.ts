@@ -46,7 +46,6 @@ export type NotificationLog = {
   attempts: number;
   is_dlq: boolean;
   error_message: string | null;
-  payload: unknown;
   sent_at: string | null;
   created_at: string | null;
 };

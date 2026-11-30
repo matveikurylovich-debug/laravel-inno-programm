@@ -14,7 +14,8 @@ import (
 )
 
 const (
-	queueName = "analytics.events"
+	// v2: a new name so an existing classic queue analytics.events is not redeclared as quorum.
+	queueName = "analytics.events.v2"
 	dlxName   = "analytics.events.dlx"
 	dlqName   = "analytics.events.dlq"
 )

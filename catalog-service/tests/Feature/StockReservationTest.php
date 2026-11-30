@@ -318,6 +318,22 @@ it('throws NonRetryableException when order event misses order_id', function ():
     expect(static fn () => resolve(OrderEventsConsumer::class)($message))->toThrow(NonRetryableException::class);
 });
 
+it('does not emit stock.commit_failed when the reservation is already confirmed', function (): void {
+    [$store, $product] = createReservationCatalog();
+    $service = resolve(StockReservationService::class);
+    $orderId = (string) Str::uuid();
+
+    expect($service->reserve($orderId, $store->id, [
+        ['product_id' => $product->id, 'quantity' => 1],
+    ]))->toBeTrue();
+    expect($service->commit($orderId, $store->id))->toBeTrue();
+
+    $failed = CatalogOutbox::query()->where('event', 'stock.commit_failed')->count();
+
+    expect($service->commit($orderId, $store->id))->toBeTrue()
+        ->and(CatalogOutbox::query()->where('event', 'stock.commit_failed')->count())->toBe($failed);
+});
+
 it('publishes stock.commit_failed when committing without reservation', function (): void {
     [$store] = createReservationCatalog();
 

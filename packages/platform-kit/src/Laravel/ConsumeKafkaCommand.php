@@ -10,6 +10,7 @@ use Illuminate\Support\Sleep;
 use Junges\Kafka\Contracts\ConsumerMessage;
 use Junges\Kafka\Contracts\MessageConsumer;
 use Junges\Kafka\Facades\Kafka;
+use Junges\Kafka\Message\Message;
 use Throwable;
 
 abstract class ConsumeKafkaCommand extends Command
@@ -39,13 +40,13 @@ abstract class ConsumeKafkaCommand extends Command
         $retries = max(0, (int) ($cfg['retries'] ?? config('kafka.consumer_retries', 5)));
         $backoffMs = max(0, (int) ($cfg['retry_backoff_ms'] ?? config('kafka.consumer_retry_backoff_ms', 2000)));
 
+        $dlq = $cfg['dlq'];
         Kafka::consumer($topics)
             ->withBrokers((string) config('kafka.brokers'))
             ->withConsumerGroupId($cfg['group'])
             ->withManualCommit()
             ->withOptions(['auto.offset.reset' => (string) config('kafka.offset_reset', 'earliest')])
-            ->withDlq($cfg['dlq'])
-            ->withHandler(static function (ConsumerMessage $message, MessageConsumer $consumer) use ($handler, $retries, $backoffMs): void {
+            ->withHandler(static function (ConsumerMessage $message, MessageConsumer $consumer) use ($handler, $retries, $backoffMs, $dlq): void {
                 $attempt = 0;
 
                 while (true) {
@@ -54,11 +55,15 @@ abstract class ConsumeKafkaCommand extends Command
                         $consumer->commit($message);
 
                         return;
-                    } catch (NonRetryableMessageException $exception) {
-                        throw $exception;
                     } catch (Throwable $exception) {
-                        if (str_ends_with($exception::class, 'NonRetryableException') || $attempt >= $retries) {
-                            throw $exception;
+                        $giveUp = $exception instanceof NonRetryableMessageException
+                            || str_ends_with($exception::class, 'NonRetryableException')
+                            || $attempt >= $retries;
+                        if ($giveUp) {
+                            self::publishRedacted($dlq, $message);
+                            $consumer->commit($message);
+
+                            return;
                         }
 
                         $attempt++;
@@ -72,5 +77,34 @@ abstract class ConsumeKafkaCommand extends Command
             ->consume();
 
         return self::SUCCESS;
+    }
+
+    private static function publishRedacted(string $dlq, ConsumerMessage $message): void
+    {
+        $body = $message->getBody();
+        Kafka::publish()
+            ->onTopic($dlq)
+            ->withMessage(new Message(
+                body: self::redact(is_array($body) ? $body : ['payload' => $body]),
+                key: is_string($message->getKey()) ? $message->getKey() : null,
+            ))
+            ->send();
+    }
+
+    /**
+     * @param  array<mixed>  $value
+     * @return array<mixed>
+     */
+    private static function redact(array $value): array
+    {
+        $clean = [];
+        foreach ($value as $key => $item) {
+            if (is_string($key) && in_array($key, ['code', 'reset_url', 'verification_url'], true)) {
+                continue;
+            }
+            $clean[$key] = is_array($item) ? self::redact($item) : $item;
+        }
+
+        return $clean;
     }
 }

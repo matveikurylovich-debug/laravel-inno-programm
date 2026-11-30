@@ -273,9 +273,28 @@ export default function NotificationsPage() {
                 {selected.error_message}
               </p>
             ) : null}
-            <pre className="mt-4 overflow-auto rounded-xl bg-slate-950 p-4 font-mono text-xs leading-5 text-slate-100">
-              {JSON.stringify(selected.payload, null, 2)}
-            </pre>
+            <dl className="mt-4 space-y-2 text-sm">
+              <div className="flex justify-between gap-4">
+                <dt className="text-slate-500">Событие</dt>
+                <dd>{selected.event ?? "—"}</dd>
+              </div>
+              <div className="flex justify-between gap-4">
+                <dt className="text-slate-500">Получатель</dt>
+                <dd>{selected.recipient ?? "—"}</dd>
+              </div>
+              <div className="flex justify-between gap-4">
+                <dt className="text-slate-500">Статус</dt>
+                <dd>{selected.status ?? "—"}</dd>
+              </div>
+              <div className="flex justify-between gap-4">
+                <dt className="text-slate-500">Попытки</dt>
+                <dd>{selected.attempts}</dd>
+              </div>
+              <div className="flex justify-between gap-4">
+                <dt className="text-slate-500">DLQ</dt>
+                <dd>{selected.is_dlq ? "да" : "нет"}</dd>
+              </div>
+            </dl>
           </div>
         ) : null}
       </dialog>

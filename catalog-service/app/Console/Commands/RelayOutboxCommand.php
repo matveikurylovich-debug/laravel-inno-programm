@@ -36,11 +36,18 @@ class RelayOutboxCommand extends Command
 
     public function publishBatch(int $batch): int
     {
-        $rows = CatalogOutbox::query()
-            ->whereNull('published_at')
-            ->orderBy('id')
-            ->limit($batch)
-            ->get();
+        $rows = DB::transaction(function () use ($batch) {
+            $query = CatalogOutbox::query()
+                ->whereNull('published_at')
+                ->whereNull('dead_at')
+                ->orderBy('id')
+                ->limit($batch);
+            if (DB::getDriverName() === 'pgsql') {
+                $query->lock('FOR UPDATE SKIP LOCKED');
+            }
+
+            return $query->get();
+        });
 
         $count = 0;
         foreach ($rows as $row) {
@@ -60,9 +67,12 @@ class RelayOutboxCommand extends Command
                 ])->save();
                 $count++;
             } catch (Throwable $exception) {
-                $row->forceFill(['attempts' => $row->attempts + 1])->save();
+                $attempts = (int) $row->attempts + 1;
+                $row->forceFill([
+                    'attempts' => $attempts,
+                    'dead_at' => $attempts >= 5 ? now() : null,
+                ])->save();
                 report($exception);
-                break;
             }
         }
 

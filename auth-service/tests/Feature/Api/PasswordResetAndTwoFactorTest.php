@@ -170,7 +170,7 @@ it('publishes password reset link with frontend URL on forgot-password', functio
     });
 });
 
-it('builds the password reset link from the browser origin', function (): void {
+it('keeps the password reset link on the configured frontend when origin is hostile', function (): void {
     $user = User::factory()->create();
     $user->assignRole(RoleName::Customer);
 
@@ -183,12 +183,13 @@ it('builds the password reset link from the browser origin', function (): void {
             });
     });
 
-    $this->withHeader('Origin', 'https://shop.example')
-        ->postJson('http://shop.example/api/v1/forgot-password', [
+    $this->withHeader('Origin', 'https://evil.example')
+        ->postJson('/api/v1/forgot-password', [
             'email' => $user->email,
         ])->assertOk();
 
-    expect((string) $captured)->toStartWith('https://shop.example/reset-password/');
+    expect((string) $captured)->toStartWith('http://localhost:3000/reset-password/')
+        ->and((string) $captured)->not->toContain('evil.example');
 });
 
 it('resets user password with a valid reset token', function (): void {

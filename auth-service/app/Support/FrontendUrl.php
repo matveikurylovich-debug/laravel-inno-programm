@@ -10,17 +10,12 @@ final class FrontendUrl
 {
     public static function baseFor(Request $request): string
     {
-        $origin = self::normalize($request->headers->get('Origin'));
-        if ($origin !== null && self::isAllowed($request, $origin)) {
-            return $origin;
-        }
-
         $configured = self::configured();
         if ($configured !== '') {
             return $configured;
         }
 
-        return self::normalize($request->getSchemeAndHttpHost()) ?? 'http://localhost';
+        return 'http://localhost:3000';
     }
 
     public static function isAllowed(Request $request, string $origin): bool
@@ -36,12 +31,7 @@ final class FrontendUrl
             }
         }
 
-        $originHost = parse_url($normalized, PHP_URL_HOST);
-        $requestHost = $request->getHost();
-
-        return is_string($originHost)
-            && $originHost !== ''
-            && strcasecmp($originHost, $requestHost) === 0;
+        return false;
     }
 
     /**

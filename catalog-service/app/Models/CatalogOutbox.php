@@ -20,6 +20,7 @@ use Illuminate\Database\Eloquent\Model;
     'created_at',
     'published_at',
     'attempts',
+    'dead_at',
 ])]
 #[Table(name: 'catalog_outbox')]
 #[WithoutTimestamps]
@@ -34,6 +35,7 @@ class CatalogOutbox extends Model
             'payload' => 'array',
             'created_at' => 'datetime',
             'published_at' => 'datetime',
+            'dead_at' => 'datetime',
         ];
     }
 }
