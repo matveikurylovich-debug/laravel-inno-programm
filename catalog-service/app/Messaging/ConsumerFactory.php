@@ -32,7 +32,7 @@ class ConsumerFactory
             ->withHandler(static function (ConsumerMessage $message, MessageConsumer $consumer) use ($handler, $retries, $backoffMs): void {
                 $eventId = self::eventId($message);
 
-                (new FailedMessagePolicy($retries, $backoffMs))->deliver(
+                new FailedMessagePolicy($retries, $backoffMs)->deliver(
                     handler: function () use ($handler, $message, $consumer, $eventId): void {
                         DB::transaction(function () use ($handler, $message, $consumer, $eventId): void {
                             if ($eventId !== null && DB::table('inbox_messages')->insertOrIgnore([

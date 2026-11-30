@@ -56,7 +56,7 @@ class ConsumerFactory
                 $eventId = self::eventId($message);
                 $inbox = resolve(ProcessedEventStore::class);
 
-                (new FailedMessagePolicy($retries, $backoffMs))->deliver(
+                new FailedMessagePolicy($retries, $backoffMs)->deliver(
                     handler: function () use ($handler, $message, $consumer, $eventId, $inbox): void {
                         $claimed = false;
 

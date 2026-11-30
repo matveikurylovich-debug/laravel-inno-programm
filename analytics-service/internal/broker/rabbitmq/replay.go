@@ -27,7 +27,7 @@ func Replay(ctx context.Context, cfg config.Rabbit, publish bool, out io.Writer)
 	}
 	defer func() { _ = channel.Close() }()
 
-	queue, err := channel.QueueInspect(dlqName)
+	queue, err := channel.QueueDeclarePassive(dlqName, false, false, false, false, nil)
 	if err != nil {
 		return err
 	}

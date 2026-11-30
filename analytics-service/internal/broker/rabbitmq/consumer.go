@@ -215,7 +215,7 @@ func consumeNamed(ctx context.Context, cfg config.Rabbit, sink Sink, queue strin
 }
 
 func noteDLQ(channel *amqp.Channel) {
-	queue, err := channel.QueueInspect(dlqName)
+	queue, err := channel.QueueDeclarePassive(dlqName, false, false, false, false, nil)
 	if err != nil {
 		return
 	}
