@@ -21,9 +21,9 @@
   "dependencies": {
     "@stripe/react-stripe-js": "^7.0.0",
     "@stripe/stripe-js": "^10.0.0",
-    "next": "16.4.6",
-    "react": "19.2.8",
-    "react-dom": "19.2.8"
+    "next": "16.5.0",
+    "react": "19.3.1",
+    "react-dom": "19.3.1"
   },
   "devDependencies": {
     "@tailwindcss/postcss": "^4",
@@ -31,7 +31,7 @@
     "@types/react": "^19",
     "@types/react-dom": "^19",
     "eslint": "^9",
-    "eslint-config-next": "16.4.6",
+    "eslint-config-next": "16.5.0",
     "eslint-config-prettier": "^10",
     "eslint-plugin-jsx-a11y": "^6.10.2",
     "prettier": "^3",
